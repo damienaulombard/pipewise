@@ -65,7 +65,7 @@ func TestAnalyzeWorkflow(t *testing.T) {
 }
 
 func TestAnalyzeWorkflowNeverPanics(t *testing.T) {
-	for _, data := range []string{"", ":", "on: [", "- a\n", "on: push\njobs: 3\n", "jobs:\n  a: *x\n"} {
+	for _, data := range workflowSeeds {
 		o := AnalyzeWorkflow([]byte(data), nil)
 		if len(o.Findings) < 2 {
 			t.Errorf("%q: findings = %+v, want a parse error and the not-evaluated finding", data, o.Findings)
