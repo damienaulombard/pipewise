@@ -370,6 +370,31 @@ func TestDirReader(t *testing.T) {
 	}
 }
 
+func TestDirReaderSymbolicLinks(t *testing.T) {
+	repo, outside := t.TempDir(), t.TempDir()
+	secret := filepath.Join(outside, "secret.yml")
+	if err := os.WriteFile(secret, []byte("outside"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "target.yml"), []byte("inside"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(secret, filepath.Join(repo, "escape.yml")); err != nil {
+		t.Skipf("symbolic links unavailable: %v", err)
+	}
+	if err := os.Symlink("target.yml", filepath.Join(repo, "link.yml")); err != nil {
+		t.Skipf("symbolic links unavailable: %v", err)
+	}
+	read := DirReader(repo)
+	if data, err := read("escape.yml"); err == nil {
+		t.Errorf("link pointing outside the root: read %q, want an error", data)
+	}
+	data, err := read("link.yml")
+	if err != nil || string(data) != "inside" {
+		t.Errorf("link inside the root: %q, %v; want %q", data, err, "inside")
+	}
+}
+
 func events(ts []Trigger) []string {
 	var out []string
 	for _, t := range ts {
