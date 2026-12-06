@@ -1,5 +1,6 @@
 // Package config parses a GitLab CI configuration into a typed model and
-// resolves `extends`, `default` and YAML anchors before evaluation.
+// resolves `extends`, `default`, `!reference` and YAML anchors before
+// evaluation.
 package config
 
 // Pipeline is a CI configuration as GitLab sees it once inheritance is
@@ -143,7 +144,8 @@ const (
 	// KindUnresolvedInclude is an `include:` left in the configuration:
 	// pipewise works on merged YAML and does not fetch included files.
 	KindUnresolvedInclude = "unresolved-include"
-	// KindUnresolvedReference is a `!reference` tag, not resolved yet.
+	// KindUnresolvedReference is a `!reference` tag that could not be
+	// resolved: its target is missing, or it is part of a cycle.
 	KindUnresolvedReference = "unresolved-reference"
 )
 
