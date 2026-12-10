@@ -147,9 +147,7 @@ func testHostileYAML(t *testing.T, tt yamlCase, opts eval.Options) {
 		}
 	})
 	within(t, tt.name, "rules.AnalyzeWorkflow", func() {
-		// Every outcome carries the not-evaluated finding: a problem is a
-		// second one.
-		if o := rules.AnalyzeWorkflow(data, nil); !tt.valid && len(o.Findings) < 2 {
+		if o := rules.AnalyzeWorkflow(data, nil, opts); !tt.valid && len(o.Findings) == 0 {
 			t.Errorf("%s: rules.AnalyzeWorkflow reported no problem: %+v", tt.name, o.Findings)
 		}
 	})

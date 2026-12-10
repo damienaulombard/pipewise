@@ -292,7 +292,7 @@ func (p *parser) job(name string, line int, m *yaml.Node, ids map[string]bool) *
 		if kv.value.Kind != yaml.ScalarNode {
 			p.parseError(name, kv.key.Line, "if: of job %q must be an expression", name)
 		} else {
-			j.If = kv.value.Value
+			j.If, j.IfLine = kv.value.Value, kv.key.Line
 		}
 	}
 	_, hasRunner := lookup(m, "runs-on")
@@ -387,7 +387,7 @@ func (p *parser) call(job string, line int, ref string) *Call {
 		return c
 	}
 	if w, ok := p.called[name]; ok {
-		c.Workflow = w
+		c.Workflow, c.Path = w, name
 		return c
 	}
 	if len(p.stack) >= maxNested {
@@ -418,6 +418,6 @@ func (p *parser) call(job string, line int, ref string) *Call {
 		}
 		p.add(config.Problem{Kind: pb.Kind, Job: job, Line: line, Message: msg}, in)
 	}
-	c.Workflow = sub.w
+	c.Workflow, c.Path = sub.w, name
 	return c
 }

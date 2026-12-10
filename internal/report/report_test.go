@@ -6,10 +6,12 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
 	"testing"
 
+	"github.com/damienaulombard/pipewise/internal/actions"
 	"github.com/damienaulombard/pipewise/internal/eval"
 	"github.com/damienaulombard/pipewise/internal/rules"
 )
@@ -178,5 +180,69 @@ func TestWriteErrors(t *testing.T) {
 	}
 	if err := JSON(failingWriter{}, "ci.yml", o); err == nil {
 		t.Error("JSON: want the writer's error")
+	}
+}
+
+// workflowOutcome analyses a workflow of the GitHub Actions fixture
+// repository.
+func workflowOutcome(t *testing.T, name string) *rules.Outcome {
+	t.Helper()
+	root := filepath.Join("..", "..", "testdata", "actions")
+	data, err := os.ReadFile(filepath.Join(root, ".github", "workflows", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rules.AnalyzeWorkflow(data, actions.DirReader(root), eval.Options{DefaultBranch: "main"})
+}
+
+// TestWorkflowGolden pins the report of a GitHub Actions workflow whose
+// findings are in the analysed file and in a reusable workflow it calls.
+func TestWorkflowGolden(t *testing.T) {
+	const file = ".github/workflows/report.yml"
+	o := workflowOutcome(t, "report.yml")
+	var text, js bytes.Buffer
+	if err := Text(&text, file, o); err != nil {
+		t.Fatal(err)
+	}
+	if err := JSON(&js, file, o); err != nil {
+		t.Fatal(err)
+	}
+	if !json.Valid(js.Bytes()) {
+		t.Fatalf("invalid JSON:\n%s", js.String())
+	}
+	golden(t, "workflow.txt", text.Bytes())
+	golden(t, "workflow.json", js.Bytes())
+}
+
+// TestJSONFileContract pins the optional file of findings and jobs: set to
+// the workflow they are in when it is not the analysed file, absent
+// otherwise.
+func TestJSONFileContract(t *testing.T) {
+	var buf bytes.Buffer
+	if err := JSON(&buf, "ci.yml", workflowOutcome(t, "report.yml")); err != nil {
+		t.Fatal(err)
+	}
+	var r struct {
+		Findings []map[string]any `json:"findings"`
+		Jobs     []map[string]any `json:"jobs"`
+	}
+	if err := json.Unmarshal(buf.Bytes(), &r); err != nil {
+		t.Fatal(err)
+	}
+	files := func(items []map[string]any, key string) map[string]any {
+		out := map[string]any{}
+		for _, it := range items {
+			out[it[key].(string)] = it["file"]
+		}
+		return out
+	}
+	const reusable = ".github/workflows/reusable.yml"
+	want := map[string]any{"test": nil, "build/compile": reusable}
+	if got := files(r.Findings, "job"); !reflect.DeepEqual(got, want) {
+		t.Errorf("files of the findings = %v, want %v", got, want)
+	}
+	want["lint"] = nil
+	if got := files(r.Jobs, "name"); !reflect.DeepEqual(got, want) {
+		t.Errorf("files of the jobs = %v, want %v", got, want)
 	}
 }

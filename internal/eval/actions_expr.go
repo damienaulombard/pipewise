@@ -66,6 +66,27 @@ func (e *ActionsExpr) Eval(c *ActionsContext) ActionsResult {
 	return ActionsResult{Truth: Unknown, Unknowns: slices.Compact(refs)}
 }
 
+// calls says whether the expression calls the function name, written in
+// lower case, anywhere in it.
+func (e *ActionsExpr) calls(name string) bool { return calls(e.root, name) }
+
+func calls(n anode, name string) bool {
+	switch n := n.(type) {
+	case anot:
+		return calls(n.x, name)
+	case abinary:
+		return calls(n.l, name) || calls(n.r, name)
+	case aref:
+		return slices.ContainsFunc(n.path, func(s asegment) bool { return s.index != nil && calls(s.index, name) })
+	case aaccess:
+		return calls(n.x, name)
+	case acall:
+		return n.name == name || slices.ContainsFunc(n.args, func(a anode) bool { return calls(a, name) })
+	default:
+		return false
+	}
+}
+
 // --- values ---------------------------------------------------------------
 
 type akind int

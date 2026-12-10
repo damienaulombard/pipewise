@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/damienaulombard/pipewise/internal/actions"
 	"github.com/damienaulombard/pipewise/internal/eval"
 	"github.com/damienaulombard/pipewise/internal/rules"
 )
@@ -199,5 +200,195 @@ func TestExplainJSONContract(t *testing.T) {
 	}
 	if got := events; got[0] != "merge_request" || got[1] != "default_branch" || got[2] != "tag" {
 		t.Errorf("events = %v", got)
+	}
+}
+
+// explainedWorkflow returns the verdicts of job in a workflow of the GitHub
+// Actions fixture repository.
+func explainedWorkflow(t *testing.T, fixture, job string) eval.ActionsJobResult {
+	t.Helper()
+	for _, jr := range workflowOutcome(t, fixture).ActionsJobs {
+		if jr.Name == job {
+			return jr
+		}
+	}
+	t.Fatalf("no job %q in the fixture", job)
+	return eval.ActionsJobResult{}
+}
+
+func TestExplainWorkflowGolden(t *testing.T) {
+	for _, tt := range []struct{ fixture, job, golden string }{
+		// A branch filter decides; a push of a tag does not start it.
+		{"two-events.yml", "test", "actions-test"},
+		// A skipped needed job, and failure().
+		{"needs.yml", "after-failure", "actions-after-failure"},
+		// A job of a local reusable workflow: the if: of the calling job
+		// and its own, in two files.
+		{"call-if.yml", "release/upload", "actions-release-upload"},
+	} {
+		t.Run(tt.golden, func(t *testing.T) {
+			jr := explainedWorkflow(t, tt.fixture, tt.job)
+			file := ".github/workflows/" + tt.fixture
+			var text, js bytes.Buffer
+			if err := ExplainWorkflowText(&text, file, jr); err != nil {
+				t.Fatal(err)
+			}
+			if err := ExplainWorkflowJSON(&js, file, jr); err != nil {
+				t.Fatal(err)
+			}
+			if !json.Valid(js.Bytes()) {
+				t.Fatalf("invalid JSON:\n%s", js.String())
+			}
+			golden(t, filepath.Join("..", "explain", tt.golden+".txt"), text.Bytes())
+			golden(t, filepath.Join("..", "explain", tt.golden+".json"), js.Bytes())
+		})
+	}
+}
+
+// TestExplainWorkflowPhrases covers every way a GitHub Actions reason reads
+// in the text output.
+func TestExplainWorkflowPhrases(t *testing.T) {
+	push := &actions.Trigger{Event: "push", Line: 3}
+	tests := []struct {
+		name string
+		why  eval.ActionsReason
+		want string
+	}{
+		{"no such event", eval.ActionsReason{Event: "pull_request", Trigger: eval.TriggerResult{Verdict: eval.Skipped}},
+			"on: has no pull_request, so the workflow does not start"},
+		{"event starts it", eval.ActionsReason{Event: "push", Trigger: eval.TriggerResult{Verdict: eval.Runs, Trigger: push}},
+			"on: push (ci.yml:3) starts the workflow"},
+		{"filter and pattern", eval.ActionsReason{Event: "push", Trigger: eval.TriggerResult{Verdict: eval.Runs, Trigger: push, Filter: "branches", Pattern: "main"}},
+			"on: push (ci.yml:3) starts the workflow (branches: main)"},
+		{"filter without pattern", eval.ActionsReason{Event: "push", Trigger: eval.TriggerResult{Verdict: eval.Skipped, Trigger: push, Filter: "branches"}},
+			"on: push (ci.yml:3) does not start the workflow (branches)"},
+		{"maybe", eval.ActionsReason{Event: "push", Trigger: eval.TriggerResult{Verdict: eval.Maybe, Trigger: push, Filter: "paths"},
+			Unknowns: []string{"on.push.paths"}},
+			"on: push (ci.yml:3) may start the workflow (paths) (depends on on.push.paths)"},
+		{"if in two files, needs", eval.ActionsReason{Event: "push", Trigger: eval.TriggerResult{Verdict: eval.Runs, Trigger: push},
+			Ifs: []eval.IfResult{
+				{Job: "a", Line: 5, Expr: "github.ref", Truth: eval.True},
+				{Job: "a/b", File: "b.yml", Line: 7, Expr: "env.X", Truth: eval.Unknown},
+			},
+			Needs:    []eval.NeedResult{{Job: "a/c", Verdict: eval.Runs}, {Job: "a/d", Verdict: eval.Skipped}},
+			Unknowns: []string{"env.x"}},
+			"on: push (ci.yml:3) starts the workflow; if: github.ref (ci.yml:5) is true; if: env.X (b.yml:7) is unknown; " +
+				"needs: a/c (runs), a/d (skipped) (depends on env.x)"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := workflowPhrase("ci.yml", tt.why); got != tt.want {
+				t.Errorf("got  %q\nwant %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestExplainWorkflowTextEscapes keeps control characters of an if: out of
+// the terminal.
+func TestExplainWorkflowTextEscapes(t *testing.T) {
+	jr := explainedWorkflow(t, "single-event.yml", "test")
+	jr.Reasons[eval.MergeRequest].Ifs[0].Expr = "github.ref == '\x1b[31mred'"
+	var b bytes.Buffer
+	if err := ExplainWorkflowText(&b, "ci.yml", jr); err != nil {
+		t.Fatal(err)
+	}
+	if bytes.ContainsRune(b.Bytes(), 0x1b) || !bytes.Contains(b.Bytes(), []byte(`\x1b[31mred`)) {
+		t.Errorf("the escape character is not shown as \\x1b:\n%q", b.String())
+	}
+}
+
+// TestExplainWorkflowJSONContract pins the field names and shapes consumers
+// rely on for a GitHub Actions job.
+func TestExplainWorkflowJSONContract(t *testing.T) {
+	var buf bytes.Buffer
+	if err := ExplainWorkflowJSON(&buf, "ci.yml", explainedWorkflow(t, "call-if.yml", "release/upload")); err != nil {
+		t.Fatal(err)
+	}
+	var r struct {
+		Schema int    `json:"schema"`
+		File   string `json:"file"`
+		Job    string `json:"job"`
+		Line   int    `json:"line"`
+		Events []struct {
+			Event     string `json:"event"`
+			Verdict   string `json:"verdict"`
+			DecidedBy struct {
+				Trigger struct {
+					File    string `json:"file"`
+					Event   string `json:"event"`
+					Line    int    `json:"line"`
+					Filter  string `json:"filter"`
+					Pattern string `json:"pattern"`
+				} `json:"trigger"`
+				If []struct {
+					File   string `json:"file"`
+					Job    string `json:"job"`
+					Line   int    `json:"line"`
+					Expr   string `json:"expr"`
+					Result string `json:"result"`
+				} `json:"if"`
+				Needs []struct {
+					Job     string `json:"job"`
+					Verdict string `json:"verdict"`
+				} `json:"needs"`
+				Certain  bool     `json:"certain"`
+				Unknowns []string `json:"unknowns"`
+			} `json:"decided_by"`
+		} `json:"events"`
+	}
+	dec := json.NewDecoder(&buf)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&r); err != nil {
+		t.Fatal(err)
+	}
+	// The job is written in the reusable workflow: file and line point there.
+	if r.Schema != 1 || r.File != ".github/workflows/publish.yml" || r.Job != "release/upload" || r.Line != 8 || len(r.Events) != 3 {
+		t.Fatalf("header = %+v", r)
+	}
+	tag := r.Events[2]
+	if tag.Event != "tag" || tag.Verdict != "runs" || !tag.DecidedBy.Certain || tag.DecidedBy.Trigger.Event != "push" ||
+		len(tag.DecidedBy.If) != 2 || tag.DecidedBy.If[1].Result != "true" || len(tag.DecidedBy.Needs) != 1 {
+		t.Errorf("tag = %+v", tag)
+	}
+	// The trigger and the if: of the calling job are in the analysed file:
+	// they name it; the job's own if: is in the top-level file.
+	if by := tag.DecidedBy; by.Trigger.File != "ci.yml" || by.If[0].File != "ci.yml" || by.If[1].File != "" {
+		t.Errorf("files: trigger %q, if %q and %q; want ci.yml, ci.yml and none", by.Trigger.File, by.If[0].File, by.If[1].File)
+	}
+	for _, e := range r.Events {
+		if e.DecidedBy.Unknowns == nil || e.DecidedBy.If == nil || e.DecidedBy.Needs == nil {
+			t.Errorf("%s: unknowns, if and needs must be lists, even empty", e.Event)
+		}
+	}
+	var empty bytes.Buffer
+	if err := ExplainWorkflowJSON(&empty, "ci.yml", explainedWorkflow(t, "two-events.yml", "test")); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"file": "ci.yml"`, `"if": []`, `"needs": []`, `"unknowns": []`} {
+		if !bytes.Contains(empty.Bytes(), []byte(want)) {
+			t.Errorf("the JSON does not hold %s:\n%s", want, empty.String())
+		}
+	}
+	// A job of the analysed file: no file but the top-level one.
+	if n := bytes.Count(empty.Bytes(), []byte(`"file"`)); n != 1 {
+		t.Errorf("%d file fields, want the top-level one only:\n%s", n, empty.String())
+	}
+	var single bytes.Buffer
+	if err := ExplainWorkflowJSON(&single, "ci.yml", explainedWorkflow(t, "single-event.yml", "test")); err != nil {
+		t.Fatal(err)
+	}
+	if n := bytes.Count(single.Bytes(), []byte(`"file"`)); n != 1 {
+		t.Errorf("%d file fields with an if:, want the top-level one only:\n%s", n, single.String())
+	}
+}
+
+func TestExplainWorkflowWriteErrors(t *testing.T) {
+	jr := explainedWorkflow(t, "two-events.yml", "test")
+	if err := ExplainWorkflowText(failingWriter{}, "ci.yml", jr); err == nil {
+		t.Error("text: want the writer's error")
+	}
+	if err := ExplainWorkflowJSON(failingWriter{}, "ci.yml", jr); err == nil {
+		t.Error("JSON: want the writer's error")
 	}
 }

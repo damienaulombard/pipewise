@@ -1,0 +1,10 @@
+on: pull_request
+
+jobs:
+  call:
+    uses: ./.github/workflows/invalid-if-called.yml
+  broken:
+    if: github.ref ==
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo broken

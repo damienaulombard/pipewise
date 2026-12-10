@@ -164,3 +164,146 @@ func ExplainJSON(w io.Writer, file string, jr eval.JobResult) error {
 	enc.SetEscapeHTML(false)
 	return enc.Encode(r)
 }
+
+// ExplainWorkflowText writes, for a person, what decides whether a GitHub
+// Actions job runs on each event. file is the analysed workflow; a job of a
+// reusable workflow it calls is shown in its own file.
+func ExplainWorkflowText(w io.Writer, file string, jr eval.ActionsJobResult) error {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Job %q (%s:%d)\n\n", jr.Name, orFile(jr.File, file), jr.Job.Line)
+	for _, ev := range eval.Events {
+		prefix := fmt.Sprintf("%-16s %-8s ", ev, jr.On(ev))
+		wrap(&b, prefix, printable(workflowPhrase(file, jr.Reasons[ev])))
+	}
+	_, err := io.WriteString(w, b.String())
+	return err
+}
+
+// orFile returns file, or the analysed file when file is empty.
+func orFile(file, analysed string) string {
+	if file == "" {
+		return analysed
+	}
+	return file
+}
+
+// workflowPhrase says what decided a GitHub Actions job's verdict: the
+// workflow's on:, the if: of the job and of the jobs calling it, and the
+// jobs they need.
+func workflowPhrase(file string, why eval.ActionsReason) string {
+	t := why.Trigger
+	var parts []string
+	if t.Trigger == nil {
+		parts = append(parts, fmt.Sprintf("on: has no %s, so the workflow does not start", why.Event))
+	} else {
+		s := fmt.Sprintf("on: %s (%s:%d) %s the workflow", t.Trigger.Event, file, t.Trigger.Line,
+			map[eval.Verdict]string{eval.Runs: "starts", eval.Skipped: "does not start", eval.Maybe: "may start"}[t.Verdict])
+		switch {
+		case t.Pattern != "":
+			s += fmt.Sprintf(" (%s: %s)", t.Filter, t.Pattern)
+		case t.Filter != "":
+			s += fmt.Sprintf(" (%s)", t.Filter)
+		}
+		parts = append(parts, s)
+	}
+	for _, i := range why.Ifs {
+		parts = append(parts, fmt.Sprintf("if: %s (%s:%d) is %s", i.Expr, orFile(i.File, file), i.Line, i.Truth))
+	}
+	if len(why.Needs) > 0 {
+		needs := make([]string, len(why.Needs))
+		for i, n := range why.Needs {
+			needs[i] = fmt.Sprintf("%s (%s)", n.Job, n.Verdict)
+		}
+		parts = append(parts, "needs: "+strings.Join(needs, ", "))
+	}
+	s := strings.Join(parts, "; ")
+	if len(why.Unknowns) > 0 {
+		s += " (depends on " + strings.Join(why.Unknowns, ", ") + ")"
+	}
+	return s
+}
+
+// The JSON explanation of a GitHub Actions job: the same as for GitLab, but
+// for decided_by. Field names are part of pipewise's public interface.
+type jsonWorkflowExplanation struct {
+	Schema int                 `json:"schema"`
+	File   string              `json:"file"`
+	Job    string              `json:"job"`
+	Line   int                 `json:"line"`
+	Events []jsonWorkflowEvent `json:"events"`
+}
+
+type jsonWorkflowEvent struct {
+	Event     string             `json:"event"`
+	Verdict   string             `json:"verdict"`
+	DecidedBy jsonWorkflowReason `json:"decided_by"`
+}
+
+type jsonWorkflowReason struct {
+	Trigger  jsonTrigger `json:"trigger"`
+	If       []jsonIf    `json:"if"`
+	Needs    []jsonNeed  `json:"needs"`
+	Certain  bool        `json:"certain"`
+	Unknowns []string    `json:"unknowns"`
+}
+
+type jsonTrigger struct {
+	// File is set only when it is not the explanation's file.
+	File    string `json:"file,omitempty"`
+	Event   string `json:"event"`
+	Line    int    `json:"line"`
+	Filter  string `json:"filter"`
+	Pattern string `json:"pattern"`
+}
+
+type jsonIf struct {
+	// File is set only when it is not the explanation's file.
+	File   string `json:"file,omitempty"`
+	Job    string `json:"job"`
+	Line   int    `json:"line"`
+	Expr   string `json:"expr"`
+	Result string `json:"result"`
+}
+
+type jsonNeed struct {
+	Job     string `json:"job"`
+	Verdict string `json:"verdict"`
+}
+
+// ExplainWorkflowJSON writes the same for a tool. Its file is the workflow
+// the job is written in, the one its line is in; the trigger and each if:
+// name their own file when it is another one.
+func ExplainWorkflowJSON(w io.Writer, file string, jr eval.ActionsJobResult) error {
+	top := orFile(jr.File, file)
+	other := func(f string) string {
+		if f == top {
+			return ""
+		}
+		return f
+	}
+	r := jsonWorkflowExplanation{Schema: Schema, File: top, Job: jr.Name, Line: jr.Job.Line}
+	for _, ev := range eval.Events {
+		why := jr.Reasons[ev]
+		by := jsonWorkflowReason{
+			Trigger:  jsonTrigger{File: other(file), Event: why.Event, Filter: why.Trigger.Filter, Pattern: why.Trigger.Pattern},
+			If:       []jsonIf{},
+			Needs:    []jsonNeed{},
+			Certain:  why.Sure,
+			Unknowns: append([]string{}, why.Unknowns...),
+		}
+		if why.Trigger.Trigger != nil {
+			by.Trigger.Line = why.Trigger.Trigger.Line
+		}
+		for _, i := range why.Ifs {
+			by.If = append(by.If, jsonIf{File: other(orFile(i.File, file)), Job: i.Job, Line: i.Line, Expr: i.Expr, Result: i.Truth.String()})
+		}
+		for _, n := range why.Needs {
+			by.Needs = append(by.Needs, jsonNeed{Job: n.Job, Verdict: n.Verdict.String()})
+		}
+		r.Events = append(r.Events, jsonWorkflowEvent{Event: eventKeys[ev], Verdict: jr.On(ev).String(), DecidedBy: by})
+	}
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	enc.SetEscapeHTML(false)
+	return enc.Encode(r)
+}

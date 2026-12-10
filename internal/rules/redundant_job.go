@@ -26,37 +26,89 @@ var keepRules = [...]string{
 	`$CI_COMMIT_TAG`,
 }
 
+// actionsPhrases are eventPhrases for GitHub Actions, indexed by eval.Event.
+var actionsPhrases = [...]string{"on the pull request", "on the push to the default branch", "on the tag"}
+
+// surelyRuns returns the events a job surely runs on, given its verdicts.
+func surelyRuns(verdicts [3]eval.Verdict) []eval.Event {
+	var runs []eval.Event
+	for _, ev := range eval.Events {
+		if verdicts[ev] == eval.Runs {
+			runs = append(runs, ev)
+		}
+	}
+	return runs
+}
+
+// redundantMessage states that job runs on the events runs, named with
+// phrases.
+func redundantMessage(job string, runs []eval.Event, phrases [3]string) string {
+	where := make([]string, len(runs))
+	for i, ev := range runs {
+		where[i] = phrases[ev]
+	}
+	return fmt.Sprintf("Job %q runs %d times for the same commit: %s.", job, len(runs), joinAnd(where))
+}
+
 func (r redundantJob) Check(a *Analysis) []Finding {
 	var out []Finding
 	for _, jr := range a.Result.Jobs {
 		if jr.Job.Trigger {
 			continue
 		}
-		var runs []eval.Event
-		for _, ev := range eval.Events {
-			if jr.On(ev) == eval.Runs {
-				runs = append(runs, ev)
-			}
-		}
+		runs := surelyRuns(jr.Verdicts)
 		if len(runs) < 2 {
 			continue
-		}
-		where := make([]string, len(runs))
-		for i, ev := range runs {
-			where[i] = eventPhrases[ev]
 		}
 		out = append(out, Finding{
 			Rule:     r.ID(),
 			Severity: Error,
 			Job:      jr.Job.Name,
 			Line:     jr.Job.Line,
-			Message: fmt.Sprintf("Job %q runs %d times for the same commit: %s.",
-				jr.Job.Name, len(runs), joinAnd(where)),
+			Message:  redundantMessage(jr.Job.Name, runs, eventPhrases),
 			Explanation: "With merged results pipelines and no direct pushes to the default branch, " +
 				"the merge request pipeline already tests the exact commit that lands on the default branch, " +
 				"and a tag only names that commit. Running the job again there cannot find anything new; " +
 				"it only costs runner time and delays the release.",
 			Suggestion: suggestion(jr.Job.Name, keepRules[runs[0]], jr.Job.Only != nil || jr.Job.Except != nil),
+		})
+	}
+	return out
+}
+
+// checkWorkflow is Check for the jobs of a GitHub Actions workflow, in a
+// repository whose default branch is defaultBranch: the same verdicts
+// count, the message and the fix are written for GitHub Actions.
+func (r redundantJob) checkWorkflow(jobs []eval.ActionsJobResult, defaultBranch string) []Finding {
+	keep := [...]string{
+		"github.event_name == 'pull_request'",
+		"github.ref == 'refs/heads/" + defaultBranch + "'",
+		"startsWith(github.ref, 'refs/tags/')",
+	}
+	var out []Finding
+	for _, jr := range jobs {
+		runs := surelyRuns(jr.Verdicts)
+		if len(runs) < 2 {
+			continue
+		}
+		var fix strings.Builder
+		fmt.Fprintf(&fix, "%s:\n", jr.Job.Name)
+		if jr.Job.If != "" {
+			fix.WriteString("  # replaces the current if:; keep its condition with &&\n")
+		}
+		fmt.Fprintf(&fix, "  if: %s\n", keep[runs[0]])
+		out = append(out, Finding{
+			Rule:     r.ID(),
+			Severity: Error,
+			Job:      jr.Name,
+			File:     jr.File,
+			Line:     jr.Job.Line,
+			Message:  redundantMessage(jr.Name, runs, actionsPhrases),
+			Explanation: "When pull requests must be up to date with the default branch before they merge, " +
+				"and nobody pushes to it directly, the pull request run already tests the exact commit " +
+				"that lands on the default branch, and a tag only names that commit. Running the job again " +
+				"there cannot find anything new; it only costs runner minutes and delays the release.",
+			Suggestion: fix.String(),
 		})
 	}
 	return out

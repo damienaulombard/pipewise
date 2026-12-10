@@ -1,0 +1,20 @@
+Job "release/upload" (.github/workflows/publish.yml:8)
+
+merge request    skipped  on: pull_request (.github/workflows/call-if.yml:1)
+                          starts the workflow; if: startsWith(github.ref,
+                          'refs/tags/') (.github/workflows/call-if.yml:5) is
+                          false; if: github.event_name == 'push'
+                          (.github/workflows/publish.yml:10) is false; needs:
+                          release/build (skipped)
+default branch   skipped  on: push (.github/workflows/call-if.yml:1) starts the
+                          workflow; if: startsWith(github.ref, 'refs/tags/')
+                          (.github/workflows/call-if.yml:5) is false; if:
+                          github.event_name == 'push'
+                          (.github/workflows/publish.yml:10) is true; needs:
+                          release/build (skipped)
+tag              runs     on: push (.github/workflows/call-if.yml:1) starts the
+                          workflow; if: startsWith(github.ref, 'refs/tags/')
+                          (.github/workflows/call-if.yml:5) is true; if:
+                          github.event_name == 'push'
+                          (.github/workflows/publish.yml:10) is true; needs:
+                          release/build (runs)

@@ -1,0 +1,14 @@
+Job "after-failure" (.github/workflows/needs.yml:26)
+
+merge request    maybe    on: pull_request (.github/workflows/needs.yml:1)
+                          starts the workflow; if: ${{ failure() }}
+                          (.github/workflows/needs.yml:28) is false; needs:
+                          release (skipped) (depends on failure())
+default branch   maybe    on: push (.github/workflows/needs.yml:1) starts the
+                          workflow; if: ${{ failure() }}
+                          (.github/workflows/needs.yml:28) is false; needs:
+                          release (skipped) (depends on failure())
+tag              skipped  on: push (.github/workflows/needs.yml:1) starts the
+                          workflow; if: ${{ failure() }}
+                          (.github/workflows/needs.yml:28) is false; needs:
+                          release (runs)

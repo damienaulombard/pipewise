@@ -1,0 +1,8 @@
+Job "test" (.github/workflows/two-events.yml:7)
+
+merge request    runs     on: pull_request (.github/workflows/two-events.yml:2)
+                          starts the workflow
+default branch   runs     on: push (.github/workflows/two-events.yml:3) starts
+                          the workflow (branches: main)
+tag              skipped  on: push (.github/workflows/two-events.yml:3) does not
+                          start the workflow (branches)

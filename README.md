@@ -124,10 +124,27 @@ scheduled or API pipelines; review the diff before applying it.
 The exit code is the one `lint` gives without `--fix`. `--fix` needs a file,
 not standard input: the diff names the file it applies to.
 
-GitHub Actions support is under way: `pipewise lint .github/workflows/ci.yml`
-reads the workflow and the reusable workflows of the same repository it calls,
-and reports what it cannot read. Its jobs get no verdict yet, so no rule runs on
-them, and `explain` exits with `2` on their jobs.
+GitHub Actions workflows are analysed too:
+`pipewise lint .github/workflows/ci.yml` reads the workflow and the reusable workflows of the
+same repository it calls. The merge request is a `pull_request` targeting the
+default branch, the default branch and the tag are a `push`. Each job's verdict
+combines the workflow's `on:` (event, branch and tag filters; `paths:` and
+activity `types:` make it "maybe"), the job's `if:` and its `needs:`: a job whose
+needed job is skipped is skipped, unless its `if:` calls `always()` (then the
+`if:` decides) or `failure()`/`cancelled()` (then it is "maybe"). A job of a
+local reusable workflow takes the `on:` of the caller, and the `if:` and
+`needs:` of the job calling it; it is named after that job, as in
+`build/compile`, and reported at its own line, in its own file: findings and
+jobs in a called workflow carry a `file` in the JSON report. Only
+`redundant-job` runs on GitHub Actions jobs, with a fix written as an `if:`;
+the other rules give GitLab advice. The jobs of a reusable workflow pipewise
+did not read (another repository's, or an unknown repository's) get no
+verdict. A workflow called from several jobs is evaluated once per calling job,
+and calls nest up to ten levels: pipewise evaluates at most 256 jobs per
+analysed workflow, its own and those of the workflows it calls. A call that
+would go past that limit is not expanded: it is reported as
+`unresolved-workflow`, with the number of jobs it would add, and its jobs get
+no verdict.
 
 To see why a job runs, or does not, on each event, ask for it by name:
 
@@ -150,13 +167,19 @@ tag              skipped  rule 3 (.gitlab-ci.yml:16) matched: if:
 
 `explain` takes the same `--format`, `--default-branch` and
 `--skip-branch-pipelines-for-mrs` flags as `lint`, and exits with `2` when the
-job does not exist.
+job does not exist. For a GitHub Actions job, `decided_by` in the JSON holds
+the `trigger` of `on:` (`event`, `line`, `filter`, `pattern`), the `if` of the
+job and of the jobs calling it (`job`, `line`, `expr`, `result`), the `needs`
+(`job`, `verdict`), `certain` and `unknowns`; `file` and `line` are where the
+job is written, and `trigger` and each `if` entry carry a `file` of their own
+when they are written in another file (the caller's, for a job of a reusable
+workflow).
 
 ## What it reports
 
 | Rule | Severity | When |
 | --- | --- | --- |
-| `redundant-job` | error | a job surely runs on two or more of merge request, default branch and tag |
+| `redundant-job` | error | a job surely runs on two or more of merge request, default branch and tag; the only rule that runs on GitHub Actions jobs (pull request, push to the default branch, tag) |
 | `no-rules` | warning | a job has no `rules`, `only` or `except`, so GitLab's defaults decide where it runs |
 | `missing-interruptible` | info | a job runs on merge requests without setting `interruptible` |
 | `floating-image` | warning | an image uses `latest` or no tag |
@@ -169,9 +192,10 @@ job does not exist.
 
 Problems reading the configuration are findings too: `parse-error` (error),
 `unresolved-include` and `unresolved-reference` (warning) for GitLab CI;
-`parse-error`, `unresolved-workflow` (warning, a reusable workflow of another
-repository, which pipewise never fetches, or one it could not read) and
-`not-evaluated` (info, jobs get no verdict yet) for GitHub Actions.
+`parse-error` (an invalid `if:` included) and `unresolved-workflow` (warning,
+a reusable workflow of another repository, which pipewise never fetches, one
+it could not read, or a call past the limit of 256 jobs evaluated) for GitHub
+Actions.
 
 Rule ids are stable: they are part of pipewise's interface, like the JSON
 report.

@@ -1,0 +1,7 @@
+on: [pull_request, push]
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - run: npx playwright test
