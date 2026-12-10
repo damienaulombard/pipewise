@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.8.0](https://github.com/damienaulombard/pipewise/compare/v0.7.1...v0.8.0) (2026-12-10)
+
+
+### ⚠ BREAKING CHANGES
+
+* **eval:** the not-evaluated finding is removed. For an Actions job, explain --format json gives decided_by as {trigger, if, needs, certain, unknowns}. findings[] and jobs[] of lint --format json and the explain object get an optional file, set when the job is written in another file than the analysed one; decided_by.trigger and each if[] entry get one when it differs from the top-level file.
+
+### Features
+
+* **eval:** give GitHub Actions jobs a verdict per event ([#120](https://github.com/damienaulombard/pipewise/issues/120)) ([d53bd74](https://github.com/damienaulombard/pipewise/commit/d53bd7474ceba32847aab7faea8790ec8a2af740)), closes [#89](https://github.com/damienaulombard/pipewise/issues/89)
+* **fix:** fix redundant-job under stated project settings ([#118](https://github.com/damienaulombard/pipewise/issues/118)) ([8f0c109](https://github.com/damienaulombard/pipewise/commit/8f0c1096704631617ae9dc727bf429ade838d8a9)), closes [#28](https://github.com/damienaulombard/pipewise/issues/28)
+
 ## [0.7.1](https://github.com/damienaulombard/pipewise/compare/v0.7.0...v0.7.1) (2026-11-27)
 
 
