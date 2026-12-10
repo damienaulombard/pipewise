@@ -107,10 +107,25 @@ pipewise lint --fix --merged-results-pipelines true --protected-default-branch t
 ```
 
 Otherwise each `redundant-job` finding is named on standard error, with the
-setting that is missing and where to turn it on in GitLab. pipewise does not
-read these settings from GitLab: `lint` stays offline. A job whose `only:` or
-`except:` comes from `extends`, whose `rules:` holds an anchor other jobs
-may use or a rule that sets more than `if:` (`variables:`, `when:`, ...),
+setting that is missing and where to turn it on in GitLab. `lint` stays
+offline and does not read these settings; `pipewise fetch` does: after the
+merged configuration, it prints both flags on standard error, read from the
+same project with the same token:
+
+```text
+lint --fix flags: --merged-results-pipelines=true --protected-default-branch=false
+```
+
+`--merged-results-pipelines` is the project's *Enable merged results
+pipelines* setting; `--protected-default-branch` is `true` only when the
+default branch is protected with *Allowed to push and merge* set to *No one*,
+and `false` when it is not protected or someone may push to it. A setting
+GitLab does not tell (a token without access, an error, a missing field) is
+`unknown`, and the line ends with `(unknown: set it by hand, see lint --help)`.
+Reading them never changes what `fetch` writes or its exit code.
+
+A job whose `only:` or `except:` comes from `extends`, whose `rules:` holds
+an anchor other jobs may use or a rule that sets more than `if:` (`variables:`, `when:`, ...),
 that another job of the file lists in its `needs:` or `dependencies:`, or
 that another job inherits (through `extends:`, a `<<:` merge or an alias of
 the job's anchor, or a `!reference` to the job or to its `rules:`, `only:`
