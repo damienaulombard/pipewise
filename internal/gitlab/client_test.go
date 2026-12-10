@@ -3,6 +3,7 @@ package gitlab
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -125,5 +126,153 @@ func TestMergedConfigBodyError(t *testing.T) {
 	c := &Client{BaseURL: "https://gitlab.example", HTTP: &http.Client{Transport: failingTransport{}}}
 	if _, err := c.MergedConfig(context.Background(), "group/app", ""); err == nil || !strings.Contains(err.Error(), "connection reset") {
 		t.Errorf("error = %v", err)
+	}
+}
+
+// route is the status and body a fake GitLab answers on one escaped path.
+type route struct {
+	status int
+	body   string
+}
+
+// routes answers each escaped path with its route, 404 elsewhere, and
+// records the paths and tokens it was asked for.
+func routes(t *testing.T, r map[string]route) (*Client, *[]request) {
+	t.Helper()
+	var got []request
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		got = append(got, request{req.URL.EscapedPath(), req.URL.RawQuery, req.Header.Get("PRIVATE-TOKEN"), req.Header.Get("User-Agent")})
+		rt, ok := r[req.URL.EscapedPath()]
+		if !ok {
+			rt = route{http.StatusNotFound, `{"message": "404 Not Found"}`}
+		}
+		w.WriteHeader(rt.status)
+		_, _ = w.Write([]byte(rt.body))
+	}))
+	t.Cleanup(s.Close)
+	return &Client{BaseURL: s.URL + "/", Token: token, UserAgent: "pipewise/test", HTTP: s.Client()}, &got
+}
+
+const (
+	projectPath   = "/api/v4/projects/group%2Fapp"
+	protectedPath = projectPath + "/protected_branches/main"
+	mergeOnly     = `{"name": "main", "push_access_levels": [{"access_level": 0, "access_level_description": "No one"}]}`
+)
+
+func TestFixSettings(t *testing.T) {
+	ok := func(body string) route { return route{http.StatusOK, body} }
+	project := ok(`{"id": 1, "merge_pipelines_enabled": true, "default_branch": "main"}`)
+	tests := []struct {
+		name               string
+		project, protected route
+		merged, protect    Setting
+	}{
+		{"both true", project, ok(mergeOnly), True, True},
+		{"merged results off", ok(`{"merge_pipelines_enabled": false, "default_branch": "main"}`), ok(mergeOnly), False, True},
+		{"default branch not protected", project, route{http.StatusNotFound, `{"message": "404 Not found"}`}, True, False},
+		{"maintainers may push", project, ok(`{"push_access_levels": [{"access_level": 40}]}`), True, False},
+		{"one user may push", project, ok(`{"push_access_levels": [{"access_level": 0}, {"access_level": null, "user_id": 7}]}`), True, False},
+		{"one group may push", project, ok(`{"push_access_levels": [{"access_level": 0, "group_id": 3}]}`), True, False},
+		{"one deploy key may push", project, ok(`{"push_access_levels": [{"access_level": 0, "deploy_key_id": 5}]}`), True, False},
+		{"no push access level", project, ok(`{"push_access_levels": []}`), True, Unknown},
+		{"push access levels missing", project, ok(`{"name": "main"}`), True, Unknown},
+		{"protected branch not JSON", project, ok(`<html>`), True, Unknown},
+		{"protected branch 401", project, route{http.StatusUnauthorized, ``}, True, Unknown},
+		{"protected branch 403", project, route{http.StatusForbidden, `{"message": "403 Forbidden"}`}, True, Unknown},
+		{"protected branch 502", project, route{http.StatusBadGateway, ``}, True, Unknown},
+		{"project 401", route{http.StatusUnauthorized, `{"message": "401 Unauthorized"}`}, ok(mergeOnly), Unknown, Unknown},
+		{"project 403", route{http.StatusForbidden, `{"message": "403 Forbidden"}`}, ok(mergeOnly), Unknown, Unknown},
+		{"project 404", route{http.StatusNotFound, `{"message": "404 Project Not Found"}`}, ok(mergeOnly), Unknown, Unknown},
+		{"project 500", route{http.StatusInternalServerError, `oops`}, ok(mergeOnly), Unknown, Unknown},
+		{"project not JSON", ok(`not json`), ok(mergeOnly), Unknown, Unknown},
+		{"merge_pipelines_enabled missing", ok(`{"default_branch": "main"}`), ok(mergeOnly), Unknown, True},
+		{"merge_pipelines_enabled null", ok(`{"merge_pipelines_enabled": null, "default_branch": "main"}`), ok(mergeOnly), Unknown, True},
+		{"merge_pipelines_enabled not a boolean", ok(`{"merge_pipelines_enabled": "yes", "default_branch": "main"}`), ok(mergeOnly), Unknown, True},
+		{"default_branch empty", ok(`{"merge_pipelines_enabled": true, "default_branch": ""}`), ok(mergeOnly), True, Unknown},
+		{"default_branch missing", ok(`{"merge_pipelines_enabled": true}`), ok(mergeOnly), True, Unknown},
+		{"default_branch null", ok(`{"merge_pipelines_enabled": true, "default_branch": null}`), ok(mergeOnly), True, Unknown},
+		{"default_branch not a string", ok(`{"merge_pipelines_enabled": true, "default_branch": 3}`), ok(mergeOnly), True, Unknown},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c, got := routes(t, map[string]route{projectPath: tt.project, protectedPath: tt.protected})
+			s := c.FixSettings(context.Background(), "group/app")
+			if s.MergedResultsPipelines != tt.merged || s.ProtectedDefaultBranch != tt.protect {
+				t.Errorf("settings = %+v, want %s/%s", s, tt.merged, tt.protect)
+			}
+			for _, r := range *got {
+				if r.token != token || r.userAgent != "pipewise/test" {
+					t.Errorf("headers on %s: token %q, user agent %q", r.path, r.token, r.userAgent)
+				}
+			}
+		})
+	}
+}
+
+func TestFixSettingsEscapesPaths(t *testing.T) {
+	const p = "/api/v4/projects/group%2Fsub%2Fapp"
+	c, got := routes(t, map[string]route{
+		p: {http.StatusOK, `{"merge_pipelines_enabled": true, "default_branch": "release/1.x #2"}`},
+		p + "/protected_branches/release%2F1.x%20%232": {http.StatusOK, mergeOnly},
+	})
+	s := c.FixSettings(context.Background(), "group/sub/app")
+	if s != (FixSettings{True, True}) {
+		t.Errorf("settings = %+v; requests %+v", s, *got)
+	}
+	if len(*got) != 2 || (*got)[0].path != p || (*got)[1].query != "" {
+		t.Errorf("requests = %+v", *got)
+	}
+}
+
+func TestFixSettingsUnreachable(t *testing.T) {
+	s := httptest.NewServer(http.NotFoundHandler())
+	s.Close() // nothing listens there any more
+	c := &Client{BaseURL: s.URL, HTTP: http.DefaultClient}
+	if got := c.FixSettings(context.Background(), "group/app"); got != (FixSettings{Unknown, Unknown}) {
+		t.Errorf("settings = %+v", got)
+	}
+}
+
+// branchUnreachable answers the project, and fails the protected branch
+// request as a dropped connection would.
+type branchUnreachable struct{}
+
+func (branchUnreachable) RoundTrip(r *http.Request) (*http.Response, error) {
+	if strings.Contains(r.URL.Path, "protected_branches") {
+		return nil, errors.New("connection refused")
+	}
+	return &http.Response{StatusCode: 200, Header: http.Header{},
+		Body: io.NopCloser(strings.NewReader(`{"merge_pipelines_enabled": true, "default_branch": "main"}`))}, nil
+}
+
+func TestFixSettingsBranchUnreachable(t *testing.T) {
+	c := &Client{BaseURL: "https://gitlab.example", HTTP: &http.Client{Transport: branchUnreachable{}}}
+	if got := c.FixSettings(context.Background(), "group/app"); got != (FixSettings{True, Unknown}) {
+		t.Errorf("settings = %+v", got)
+	}
+}
+
+func TestFixSettingsBodyError(t *testing.T) {
+	c := &Client{BaseURL: "https://gitlab.example", HTTP: &http.Client{Transport: failingTransport{}}}
+	if got := c.FixSettings(context.Background(), "group/app"); got != (FixSettings{Unknown, Unknown}) {
+		t.Errorf("settings = %+v", got)
+	}
+}
+
+func TestFixSettingsLine(t *testing.T) {
+	tests := []struct {
+		s    FixSettings
+		want string
+	}{
+		{FixSettings{True, True}, "lint --fix flags: --merged-results-pipelines=true --protected-default-branch=true"},
+		{FixSettings{True, False}, "lint --fix flags: --merged-results-pipelines=true --protected-default-branch=false"},
+		{FixSettings{Unknown, True}, "lint --fix flags: --merged-results-pipelines=unknown --protected-default-branch=true (unknown: set it by hand, see lint --help)"},
+		{FixSettings{False, Unknown}, "lint --fix flags: --merged-results-pipelines=false --protected-default-branch=unknown (unknown: set it by hand, see lint --help)"},
+		{FixSettings{Unknown, Unknown}, "lint --fix flags: --merged-results-pipelines=unknown --protected-default-branch=unknown (unknown: set it by hand, see lint --help)"},
+	}
+	for _, tt := range tests {
+		if got := tt.s.Flags(); got != tt.want {
+			t.Errorf("%+v: %q, want %q", tt.s, got, tt.want)
+		}
 	}
 }

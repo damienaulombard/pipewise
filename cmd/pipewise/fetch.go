@@ -31,7 +31,11 @@ func newFetchCmd() *cobra.Command {
 		Long: "Download a project's CI configuration from the GitLab API, with every include expanded,\n" +
 			"so that pipewise lint sees every job:\n\n" +
 			"  pipewise fetch --project group/app | pipewise lint -\n\n" +
-			"The token is read from GITLAB_TOKEN, and the instance from GITLAB_URL (default https://gitlab.com).",
+			"The token is read from GITLAB_TOKEN, and the instance from GITLAB_URL (default https://gitlab.com).\n\n" +
+			"Then it prints on standard error the two project settings pipewise lint --fix needs, read from\n" +
+			"the same project, as flags:\n" +
+			"  lint --fix flags: --merged-results-pipelines=true --protected-default-branch=false\n" +
+			"A setting GitLab does not tell (no access, an error) is unknown: set it by hand.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return fetch(cmd, project, ref, output)
@@ -86,10 +90,12 @@ func fetch(cmd *cobra.Command, project, ref, output string) error {
 		if err := os.WriteFile(output, []byte(yaml), 0o644); err != nil {
 			return err
 		}
-		return nil
-	}
-	if _, err := fmt.Fprint(cmd.OutOrStdout(), yaml); err != nil {
+	} else if _, err := fmt.Fprint(cmd.OutOrStdout(), yaml); err != nil {
 		return fmt.Errorf("write the configuration: %w", err)
 	}
+
+	// The settings never fail fetch: what GitLab does not tell is unknown.
+	settings := client.FixSettings(cmd.Context(), project)
+	_, _ = fmt.Fprintln(cmd.ErrOrStderr(), settings.Flags())
 	return nil
 }

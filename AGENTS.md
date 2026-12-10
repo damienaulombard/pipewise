@@ -48,7 +48,7 @@ internal/eval/      rules evaluator: events, if: expressions, verdicts; for
 internal/rules/     one rule per file; rule.go holds Rule, Finding, All() and Analyze
 internal/report/    text and JSON output
 internal/fix/       lint --fix: safe fixes as a unified diff
-internal/gitlab/    minimal API client for fetch (merged YAML)
+internal/gitlab/    minimal API client for fetch (merged YAML, --fix settings)
 tools/formula/      Homebrew formula of a release, for the release workflow
 testdata/           fixtures and golden files
 ```
