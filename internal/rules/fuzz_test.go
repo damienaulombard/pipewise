@@ -53,22 +53,15 @@ func FuzzAnalyze(f *testing.F) {
 }
 
 // FuzzAnalyzeWorkflow checks that no GitHub Actions workflow makes
-// AnalyzeWorkflow panic: an invalid one becomes a finding, and every outcome
-// carries the not-evaluated finding. `go test` runs the seeds; explore
-// further with `go test -fuzz=FuzzAnalyzeWorkflow ./internal/rules`.
+// AnalyzeWorkflow panic: an invalid one becomes a finding. `go test` runs
+// the seeds; explore further with
+// `go test -fuzz=FuzzAnalyzeWorkflow ./internal/rules`.
 func FuzzAnalyzeWorkflow(f *testing.F) {
 	addSeeds(f)
 
 	f.Fuzz(func(t *testing.T, data []byte) {
-		o := AnalyzeWorkflow(data, nil)
-		if o == nil {
+		if o := AnalyzeWorkflow(data, nil, eval.Options{DefaultBranch: "main"}); o == nil {
 			t.Fatal("AnalyzeWorkflow returned nil")
 		}
-		for _, fd := range o.Findings {
-			if fd.Rule == KindNotEvaluated {
-				return
-			}
-		}
-		t.Fatalf("no %s finding in %+v", KindNotEvaluated, o.Findings)
 	})
 }

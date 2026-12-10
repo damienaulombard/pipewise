@@ -25,8 +25,11 @@ func Text(w io.Writer, file string, o *rules.Outcome) error {
 	var b strings.Builder
 	for _, f := range o.Findings {
 		where := file
+		if f.File != "" {
+			where = f.File
+		}
 		if f.Line > 0 {
-			where = fmt.Sprintf("%s:%d", file, f.Line)
+			where = fmt.Sprintf("%s:%d", where, f.Line)
 		}
 		fmt.Fprintf(&b, "%s: %s %s\n", where, f.Severity, f.Rule)
 		wrap(&b, "  ", f.Message)
@@ -120,6 +123,7 @@ type jsonFinding struct {
 	Rule        string `json:"rule"`
 	Severity    string `json:"severity"`
 	Job         string `json:"job,omitempty"`
+	File        string `json:"file,omitempty"`
 	Line        int    `json:"line"`
 	Message     string `json:"message"`
 	Explanation string `json:"explanation"`
@@ -128,6 +132,7 @@ type jsonFinding struct {
 
 type jsonJob struct {
 	Name     string       `json:"name"`
+	File     string       `json:"file,omitempty"`
 	Line     int          `json:"line"`
 	Verdicts jsonVerdicts `json:"verdicts"`
 }
@@ -136,6 +141,14 @@ type jsonVerdicts struct {
 	MergeRequest  string `json:"merge_request"`
 	DefaultBranch string `json:"default_branch"`
 	Tag           string `json:"tag"`
+}
+
+func verdicts(v [3]eval.Verdict) jsonVerdicts {
+	return jsonVerdicts{
+		MergeRequest:  v[eval.MergeRequest].String(),
+		DefaultBranch: v[eval.DefaultBranch].String(),
+		Tag:           v[eval.Tag].String(),
+	}
 }
 
 // JSON writes o for a tool.
@@ -152,6 +165,7 @@ func JSON(w io.Writer, file string, o *rules.Outcome) error {
 			Rule:        f.Rule,
 			Severity:    f.Severity.String(),
 			Job:         f.Job,
+			File:        f.File,
 			Line:        f.Line,
 			Message:     f.Message,
 			Explanation: f.Explanation,
@@ -159,15 +173,10 @@ func JSON(w io.Writer, file string, o *rules.Outcome) error {
 		})
 	}
 	for _, jr := range o.Jobs {
-		r.Jobs = append(r.Jobs, jsonJob{
-			Name: jr.Job.Name,
-			Line: jr.Job.Line,
-			Verdicts: jsonVerdicts{
-				MergeRequest:  jr.On(eval.MergeRequest).String(),
-				DefaultBranch: jr.On(eval.DefaultBranch).String(),
-				Tag:           jr.On(eval.Tag).String(),
-			},
-		})
+		r.Jobs = append(r.Jobs, jsonJob{Name: jr.Job.Name, Line: jr.Job.Line, Verdicts: verdicts(jr.Verdicts)})
+	}
+	for _, jr := range o.ActionsJobs {
+		r.Jobs = append(r.Jobs, jsonJob{Name: jr.Name, File: jr.File, Line: jr.Job.Line, Verdicts: verdicts(jr.Verdicts)})
 	}
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")

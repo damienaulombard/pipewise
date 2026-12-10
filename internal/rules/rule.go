@@ -38,7 +38,11 @@ type Finding struct {
 	Rule     string
 	Severity Severity
 	// Job is empty for a finding that is not about one job.
-	Job  string
+	Job string
+	// File is the file the finding is in, from the repository root, when
+	// it is not the analysed file: a reusable workflow it calls. Line is a
+	// line of that file.
+	File string
 	Line int
 	// Message states the fact, in one sentence.
 	Message string
@@ -66,10 +70,14 @@ func All() []Rule {
 	return []Rule{redundantJob{}, noRules{}, missingInterruptible{}, floatingImage{}, artifactsNoExpiry{}, noCache{}, e2eEverywhere{}, versionBakedAtBuild{}, stagesWithoutNeeds{}}
 }
 
-// Outcome is what Analyze found: the findings, and every job's verdicts.
+// Outcome is what Analyze or AnalyzeWorkflow found: the findings, and every
+// job's verdicts.
 type Outcome struct {
 	Findings []Finding
-	Jobs     []eval.JobResult
+	// Jobs are the jobs of a GitLab CI configuration, ActionsJobs those of
+	// a GitHub Actions workflow.
+	Jobs        []eval.JobResult
+	ActionsJobs []eval.ActionsJobResult
 }
 
 // Analyze parses a configuration, evaluates it and runs every rule. Problems
@@ -91,9 +99,13 @@ func Analyze(data []byte, opts eval.Options) *Outcome {
 	return &Outcome{Findings: out, Jobs: res.Jobs}
 }
 
-// sortFindings sorts findings by line, then rule id, then job.
+// sortFindings sorts findings by file, the analysed file first, then line,
+// rule id and job.
 func sortFindings(out []Finding) {
 	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].File != out[j].File {
+			return out[i].File < out[j].File
+		}
 		if out[i].Line != out[j].Line {
 			return out[i].Line < out[j].Line
 		}

@@ -12,8 +12,12 @@ to. It is static analysis only: no service, no network access except
 `pipewise fetch`.
 
 GitHub Actions workflows (`internal/actions`) are parsed, with the reusable
-workflows of the same repository they call; their jobs get no verdict until
-`on:` and `if:` are evaluated.
+workflows of the same repository they call, and evaluated on the same three
+events (`internal/eval/actions_*.go`): the merge request is a `pull_request`
+targeting the default branch, the default branch and the tag are a `push`.
+A job's verdict combines `on:`, its `if:` and its `needs:`; a job of a local
+reusable workflow is named `caller/called` and carries the file it is in.
+Only `redundant-job` runs on them: the other rules give GitLab advice.
 
 The three simulated events, with the predefined variables they set
 (`internal/eval/context.go`):
@@ -39,7 +43,8 @@ reported, and the analysis goes on with the rest.
 cmd/pipewise/       CLI (cobra): lint, explain, fetch, version
 internal/config/    YAML → typed model; extends, anchors, !reference
 internal/actions/   GitHub Actions workflow → its own model; local reusable workflows
-internal/eval/      rules evaluator: events, if: expressions, verdicts
+internal/eval/      rules evaluator: events, if: expressions, verdicts; for
+                    GitHub Actions too (on:, if:, needs:), on internal/actions
 internal/rules/     one rule per file; rule.go holds Rule, Finding, All() and Analyze
 internal/report/    text and JSON output
 internal/fix/       lint --fix: safe fixes as a unified diff

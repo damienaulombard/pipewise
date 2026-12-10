@@ -44,9 +44,12 @@ func newLintCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "lint <file|->",
 		Short: "Analyse a GitLab CI configuration or a GitHub Actions workflow",
-		Long: "Analyse a GitLab CI configuration and report jobs that run more often than they need to.\n" +
+		Long: "Analyse a GitLab CI configuration or a GitHub Actions workflow and report jobs that run\n" +
+			"more often than they need to.\n" +
 			"Pass - to read the configuration from standard input.\n" +
-			"A GitHub Actions workflow is parsed and its problems reported; its jobs are not evaluated yet.\n\n" +
+			"In a GitHub Actions workflow, only redundant-job applies: the other rules give GitLab advice.\n" +
+			"A job of a local reusable workflow is named after the job calling it, as in build/compile,\n" +
+			"and reported at its line in that workflow.\n\n" +
 			"With --fix, the report is replaced by a unified diff of the file that fixes the findings of\n" +
 			"missing-interruptible and artifacts-no-expiry; the file itself is not modified:\n" +
 			"  pipewise lint --fix .gitlab-ci.yml | git apply\n" +
@@ -109,7 +112,7 @@ func lint(cmd *cobra.Command, path string, o lintOptions) error {
 	}
 	var outcome *rules.Outcome
 	if platform == platformGitHub {
-		outcome = rules.AnalyzeWorkflow(data, workflowReader(path))
+		outcome = rules.AnalyzeWorkflow(data, workflowReader(path), opts)
 	} else {
 		outcome = rules.Analyze(data, opts)
 	}

@@ -1,0 +1,59 @@
+on: [pull_request, push]
+
+jobs:
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - run: make dist
+  after:
+    needs: release
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo after
+  after-success:
+    needs: [release]
+    if: success()
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo after
+  after-always:
+    needs: release
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo after
+  after-failure:
+    needs: release
+    if: ${{ failure() }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo after
+  check:
+    if: env.CHECK == 'yes'
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo check
+  after-check:
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo after
+  after-check-always:
+    needs: [check]
+    if: always() && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo after
+  after-cancelled:
+    needs: release
+    if: cancelled()
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo after
+  after-always-failure:
+    needs: release
+    if: always() && failure()
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo after

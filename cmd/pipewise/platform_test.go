@@ -46,25 +46,29 @@ func TestLintWorkflow(t *testing.T) {
 		contains []string
 		absent   []string
 	}{
-		{"simple workflow", "", []string{"lint", workflow("simple.yml")}, exitOK,
-			[]string{"info not-evaluated", ": 1 finding: 0 errors, 0 warnings, 1 info."}, nil},
-		{"local reusable workflow is read", "", []string{"lint", caller}, exitOK,
-			[]string{"info not-evaluated"}, []string{"unresolved-workflow"}},
-		{"remote reusable workflow", "", []string{"lint", remote}, exitOK,
+		{"no redundant job", "", []string{"lint", workflow("simple.yml")}, exitOK,
+			[]string{": no findings."}, nil},
+		{"redundant job", "", []string{"lint", workflow("two-events.yml")}, exitFindings,
+			[]string{workflow("two-events.yml") + ":7: error redundant-job", "if: github.event_name == 'pull_request'"}, nil},
+		{"--default-branch names the branch of the fix", "", []string{"lint", "--default-branch", "trunk", "--fail-on", "none", remote}, exitOK,
+			[]string{"if: github.ref == 'refs/heads/trunk'"}, nil},
+		{"job of a local reusable workflow", "", []string{"lint", caller}, exitFindings,
+			[]string{".github/workflows/reusable.yml:4: error redundant-job", `Job "build/compile"`, `Job "deploy/compile"`},
+			[]string{"unresolved-workflow"}},
+		{"remote reusable workflow", "", []string{"lint", "--fail-on", "warning", remote}, exitFindings,
 			[]string{remote + ":5: warning unresolved-workflow", "acme/ci/.github/workflows/build.yml@v2"}, nil},
-		{"remote reusable workflow fails --fail-on warning", "", []string{"lint", "--fail-on", "warning", remote}, exitFindings,
-			[]string{"unresolved-workflow"}, nil},
 		{"invalid workflow", "", []string{"lint", invalid}, exitFindings,
 			[]string{invalid + ":4: error parse-error", "GitHub would reject"}, nil},
-		{"json report", "", []string{"lint", "--format", "json", remote}, exitOK,
-			[]string{`"schema": 1`, `"rule": "not-evaluated"`, `"rule": "unresolved-workflow"`, `"jobs": []`}, []string{"platform"}},
+		{"json report", "", []string{"lint", "--format", "json", caller}, exitFindings,
+			[]string{`"schema": 1`, `"rule": "redundant-job"`, `"file": ".github/workflows/reusable.yml"`, `"name": "build/compile"`},
+			[]string{"platform"}},
 		{"stdin with --platform github", "on: push\njobs:\n  a:\n    uses: ./.github/workflows/reusable.yml\n",
 			[]string{"lint", "--platform", "github", "-"}, exitOK,
 			[]string{"<stdin>:4: warning unresolved-workflow", "the repository is unknown"}, nil},
 		{"stdin is GitLab by default", "on: push\n", []string{"lint", "-"}, exitFindings,
-			[]string{`job "on" must be a mapping`, "GitLab would reject"}, []string{"not-evaluated"}},
+			[]string{`job "on" must be a mapping`, "GitLab would reject"}, nil},
 		{"--platform gitlab on a workflow file", "", []string{"lint", "--platform", "gitlab", "--fail-on", "none", caller}, exitOK,
-			nil, []string{"not-evaluated"}},
+			[]string{"GitLab would reject"}, []string{"build/compile"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -110,20 +114,53 @@ func TestPlatformErrors(t *testing.T) {
 }
 
 func TestExplainWorkflow(t *testing.T) {
-	simple, invalid := workflow("simple.yml"), workflow("invalid.yml")
+	golden := func(name string) string {
+		data, err := os.ReadFile(filepath.Join("..", "..", "testdata", "explain", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	// The goldens name the workflow from the repository root.
+	t.Chdir(filepath.Join("..", "..", "testdata", "actions"))
+	tests := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"text", []string{"explain", "test", ".github/workflows/two-events.yml"}, golden("actions-test.txt")},
+		{"json", []string{"explain", "--format", "json", "test", ".github/workflows/two-events.yml"}, golden("actions-test.json")},
+		{"job of a local reusable workflow", []string{"explain", "release/upload", ".github/workflows/call-if.yml"},
+			golden("actions-release-upload.txt")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := pipewise(t, "", tt.args...)
+			if r.code != exitOK || r.stderr != "" || r.stdout != tt.want {
+				t.Errorf("exit %d, stderr %q\n--- got\n%s\n--- want\n%s", r.code, r.stderr, r.stdout, tt.want)
+			}
+		})
+	}
+}
+
+func TestExplainWorkflowErrors(t *testing.T) {
+	simple, invalid, caller, remote := workflow("simple.yml"), workflow("invalid.yml"), workflow("caller.yml"), workflow("remote.yml")
 	tests := []struct {
 		name   string
 		stdin  string
 		args   []string
 		stderr string
 	}{
-		{"existing job", "", []string{"explain", "test", simple},
-			`job "test" is not analysed: GitHub Actions workflows are not evaluated yet`},
-		{"job with a problem", "", []string{"explain", "no-runner", invalid},
-			`job "no-runner" is not analysed: GitHub Actions workflows are not evaluated yet`},
 		{"unknown job", "", []string{"explain", "nope", simple}, `no job "nope" in ` + simple},
+		{"job calling a local reusable workflow", "", []string{"explain", "build", caller},
+			`job "build" calls a reusable workflow: explain its jobs, build/compile`},
+		{"job calling a remote reusable workflow", "", []string{"explain", "shared", remote},
+			`job "shared" is not analysed: uses: acme/ci/.github/workflows/build.yml@v2 is a workflow in another repository; ` +
+				`pipewise does not fetch it, so its jobs are not analysed`},
 		{"invalid workflow", "", []string{"explain", "a", "--platform", "github", "-"},
 			`no job "a" in <stdin>: the workflow is empty`},
+		{"job that is not a mapping", "on: push\njobs:\n  a: x\n", []string{"explain", "a", "--platform", "github", "-"},
+			`job "a" is not analysed: job "a" must be a mapping`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -132,5 +169,9 @@ func TestExplainWorkflow(t *testing.T) {
 				t.Errorf("exit %d, stderr %q, want %q; stdout %q", r.code, r.stderr, tt.stderr, r.stdout)
 			}
 		})
+	}
+	// A job with a problem still gets its verdicts.
+	if r := pipewise(t, "", "explain", "no-runner", invalid); r.code != exitOK || !strings.Contains(r.stdout, `Job "no-runner"`) {
+		t.Errorf("job with a problem: exit %d, stderr %q", r.code, r.stderr)
 	}
 }

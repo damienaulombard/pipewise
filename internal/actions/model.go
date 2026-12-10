@@ -50,9 +50,11 @@ type Job struct {
 	// Line is the line of the job id.
 	Line  int
 	Needs []string
-	// If is the job-level `if:` as written, empty when absent.
-	If    string
-	Steps []Step
+	// If is the job-level `if:` as written, empty when absent, and IfLine
+	// the line of the `if:` keyword.
+	If     string
+	IfLine int
+	Steps  []Step
 	// Uses is the reusable workflow the job calls, nil for a job that runs
 	// steps.
 	Uses *Call
@@ -79,6 +81,9 @@ type Call struct {
 	Line int
 	// Local is true for a workflow of the same repository (`./…`).
 	Local bool
+	// Path is the called workflow's path from the repository root, as in
+	// `.github/workflows/build.yml`, once it was read.
+	Path string
 	// Workflow is the called workflow once read, nil when it was not.
 	Workflow *Workflow
 }

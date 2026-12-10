@@ -1,0 +1,60 @@
+{
+  "schema": 1,
+  "file": ".github/workflows/report.yml",
+  "findings": [
+    {
+      "rule": "redundant-job",
+      "severity": "error",
+      "job": "test",
+      "line": 4,
+      "message": "Job \"test\" runs 3 times for the same commit: on the pull request, on the push to the default branch and on the tag.",
+      "explanation": "When pull requests must be up to date with the default branch before they merge, and nobody pushes to it directly, the pull request run already tests the exact commit that lands on the default branch, and a tag only names that commit. Running the job again there cannot find anything new; it only costs runner minutes and delays the release.",
+      "suggestion": "test:\n  if: github.event_name == 'pull_request'\n"
+    },
+    {
+      "rule": "redundant-job",
+      "severity": "error",
+      "job": "build/compile",
+      "file": ".github/workflows/reusable.yml",
+      "line": 4,
+      "message": "Job \"build/compile\" runs 3 times for the same commit: on the pull request, on the push to the default branch and on the tag.",
+      "explanation": "When pull requests must be up to date with the default branch before they merge, and nobody pushes to it directly, the pull request run already tests the exact commit that lands on the default branch, and a tag only names that commit. Running the job again there cannot find anything new; it only costs runner minutes and delays the release.",
+      "suggestion": "compile:\n  if: github.event_name == 'pull_request'\n"
+    }
+  ],
+  "jobs": [
+    {
+      "name": "test",
+      "line": 4,
+      "verdicts": {
+        "merge_request": "runs",
+        "default_branch": "runs",
+        "tag": "runs"
+      }
+    },
+    {
+      "name": "build/compile",
+      "file": ".github/workflows/reusable.yml",
+      "line": 4,
+      "verdicts": {
+        "merge_request": "runs",
+        "default_branch": "runs",
+        "tag": "runs"
+      }
+    },
+    {
+      "name": "lint",
+      "line": 10,
+      "verdicts": {
+        "merge_request": "runs",
+        "default_branch": "skipped",
+        "tag": "skipped"
+      }
+    }
+  ],
+  "summary": {
+    "error": 2,
+    "warning": 0,
+    "info": 0
+  }
+}

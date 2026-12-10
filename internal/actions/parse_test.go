@@ -49,7 +49,7 @@ func TestParseSimple(t *testing.T) {
 			{Line: 14, Uses: "actions/checkout@v4"},
 			{Line: 15, Name: "Test", Run: true},
 		}},
-		{Name: "release", Line: 17, Needs: []string{"test"}, If: "startsWith(github.ref, 'refs/tags/')", Steps: []Step{
+		{Name: "release", Line: 17, Needs: []string{"test"}, If: "startsWith(github.ref, 'refs/tags/')", IfLine: 19, Steps: []Step{
 			{Line: 22, Uses: "actions/checkout@v4"},
 			{Line: 23, Run: true},
 		}},
@@ -72,7 +72,8 @@ func TestParseLocalReusable(t *testing.T) {
 	}
 	for _, j := range w.Jobs {
 		c := j.Uses
-		if c == nil || c.Ref != "./.github/workflows/reusable.yml" || !c.Local || c.Workflow == nil {
+		if c == nil || c.Ref != "./.github/workflows/reusable.yml" || !c.Local || c.Workflow == nil ||
+			c.Path != ".github/workflows/reusable.yml" {
 			t.Fatalf("job %s: call = %+v", j.Name, c)
 		}
 		if got := names(c.Workflow.Jobs); !reflect.DeepEqual(got, []string{"compile"}) {

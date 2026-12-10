@@ -1,0 +1,116 @@
+{
+  "schema": 1,
+  "file": ".github/workflows/publish.yml",
+  "job": "release/upload",
+  "line": 8,
+  "events": [
+    {
+      "event": "merge_request",
+      "verdict": "skipped",
+      "decided_by": {
+        "trigger": {
+          "file": ".github/workflows/call-if.yml",
+          "event": "pull_request",
+          "line": 1,
+          "filter": "",
+          "pattern": ""
+        },
+        "if": [
+          {
+            "file": ".github/workflows/call-if.yml",
+            "job": "release",
+            "line": 5,
+            "expr": "startsWith(github.ref, 'refs/tags/')",
+            "result": "false"
+          },
+          {
+            "job": "release/upload",
+            "line": 10,
+            "expr": "github.event_name == 'push'",
+            "result": "false"
+          }
+        ],
+        "needs": [
+          {
+            "job": "release/build",
+            "verdict": "skipped"
+          }
+        ],
+        "certain": true,
+        "unknowns": []
+      }
+    },
+    {
+      "event": "default_branch",
+      "verdict": "skipped",
+      "decided_by": {
+        "trigger": {
+          "file": ".github/workflows/call-if.yml",
+          "event": "push",
+          "line": 1,
+          "filter": "",
+          "pattern": ""
+        },
+        "if": [
+          {
+            "file": ".github/workflows/call-if.yml",
+            "job": "release",
+            "line": 5,
+            "expr": "startsWith(github.ref, 'refs/tags/')",
+            "result": "false"
+          },
+          {
+            "job": "release/upload",
+            "line": 10,
+            "expr": "github.event_name == 'push'",
+            "result": "true"
+          }
+        ],
+        "needs": [
+          {
+            "job": "release/build",
+            "verdict": "skipped"
+          }
+        ],
+        "certain": true,
+        "unknowns": []
+      }
+    },
+    {
+      "event": "tag",
+      "verdict": "runs",
+      "decided_by": {
+        "trigger": {
+          "file": ".github/workflows/call-if.yml",
+          "event": "push",
+          "line": 1,
+          "filter": "",
+          "pattern": ""
+        },
+        "if": [
+          {
+            "file": ".github/workflows/call-if.yml",
+            "job": "release",
+            "line": 5,
+            "expr": "startsWith(github.ref, 'refs/tags/')",
+            "result": "true"
+          },
+          {
+            "job": "release/upload",
+            "line": 10,
+            "expr": "github.event_name == 'push'",
+            "result": "true"
+          }
+        ],
+        "needs": [
+          {
+            "job": "release/build",
+            "verdict": "runs"
+          }
+        ],
+        "certain": true,
+        "unknowns": []
+      }
+    }
+  ]
+}

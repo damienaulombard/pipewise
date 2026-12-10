@@ -1,0 +1,96 @@
+{
+  "schema": 1,
+  "file": ".github/workflows/needs.yml",
+  "job": "after-failure",
+  "line": 26,
+  "events": [
+    {
+      "event": "merge_request",
+      "verdict": "maybe",
+      "decided_by": {
+        "trigger": {
+          "event": "pull_request",
+          "line": 1,
+          "filter": "",
+          "pattern": ""
+        },
+        "if": [
+          {
+            "job": "after-failure",
+            "line": 28,
+            "expr": "${{ failure() }}",
+            "result": "false"
+          }
+        ],
+        "needs": [
+          {
+            "job": "release",
+            "verdict": "skipped"
+          }
+        ],
+        "certain": false,
+        "unknowns": [
+          "failure()"
+        ]
+      }
+    },
+    {
+      "event": "default_branch",
+      "verdict": "maybe",
+      "decided_by": {
+        "trigger": {
+          "event": "push",
+          "line": 1,
+          "filter": "",
+          "pattern": ""
+        },
+        "if": [
+          {
+            "job": "after-failure",
+            "line": 28,
+            "expr": "${{ failure() }}",
+            "result": "false"
+          }
+        ],
+        "needs": [
+          {
+            "job": "release",
+            "verdict": "skipped"
+          }
+        ],
+        "certain": false,
+        "unknowns": [
+          "failure()"
+        ]
+      }
+    },
+    {
+      "event": "tag",
+      "verdict": "skipped",
+      "decided_by": {
+        "trigger": {
+          "event": "push",
+          "line": 1,
+          "filter": "",
+          "pattern": ""
+        },
+        "if": [
+          {
+            "job": "after-failure",
+            "line": 28,
+            "expr": "${{ failure() }}",
+            "result": "false"
+          }
+        ],
+        "needs": [
+          {
+            "job": "release",
+            "verdict": "runs"
+          }
+        ],
+        "certain": true,
+        "unknowns": []
+      }
+    }
+  ]
+}
