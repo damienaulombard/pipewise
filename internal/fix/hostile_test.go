@@ -156,7 +156,7 @@ func testHostileYAML(t *testing.T, tt yamlCase, opts eval.Options) {
 
 	findings := syntheticFindings("build", "missing", "")
 	within(t, tt.name, "fix.Fix", func() {
-		res := fix.Fix("ci.yml", data, findings, fix.Options{})
+		res := fix.Fix("ci.yml", data, &rules.Outcome{Findings: findings}, fix.Options{})
 		if tt.viaMerge {
 			if len(res.Skipped) != len(findings) || res.Diff != "" {
 				t.Errorf("%s: fix.Fix skipped %d of %d findings, diff %q; want every one skipped and no diff",
@@ -187,7 +187,7 @@ func TestHostileDefaultArtifacts(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			within(t, tt.name, "fix.Fix", func() {
-				res := fix.Fix("ci.yml", []byte(tt.src), findings, fix.Options{})
+				res := fix.Fix("ci.yml", []byte(tt.src), &rules.Outcome{Findings: findings}, fix.Options{})
 				if res.Diff != "" || len(res.Skipped) != 1 || res.Skipped[0].Reason != tt.want {
 					t.Errorf("fix.Fix = diff %q, skipped %+v; want no diff and one skip with reason %q", res.Diff, res.Skipped, tt.want)
 				}

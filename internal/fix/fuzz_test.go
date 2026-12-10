@@ -10,6 +10,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/damienaulombard/pipewise/internal/fix"
+	"github.com/damienaulombard/pipewise/internal/rules"
 )
 
 // FuzzFix checks that fix.Fix returns on any input, and that each fixable
@@ -43,7 +44,7 @@ func FuzzFix(f *testing.F) {
 			}
 		}
 		findings := syntheticFindings(jobs...)
-		res := fix.Fix("ci.yml", data, findings, fix.Options{})
+		res := fix.Fix("ci.yml", data, &rules.Outcome{Findings: findings}, fix.Options{})
 		if len(res.Skipped) < len(findings) && res.Diff == "" {
 			t.Fatalf("neither fixed nor skipped every finding of %d: %+v", len(findings), res.Skipped)
 		}

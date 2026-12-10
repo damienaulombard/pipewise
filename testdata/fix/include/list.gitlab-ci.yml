@@ -1,0 +1,11 @@
+include:
+  - local: other.yml
+  - template: Security/SAST.gitlab-ci.yml
+
+build:
+  script: [make build]
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  artifacts:
+    paths: [bin/]
