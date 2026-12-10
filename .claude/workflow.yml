@@ -6,7 +6,8 @@ language:
   conversation: fr
   code: en
   commits: en
-  pr: en            # pull requests, issues and the review journal
+  pr: en            # pull requests only
+  issue: en         # issues, issue comments and the review journal
 
 forge:
   type: github

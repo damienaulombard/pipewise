@@ -267,12 +267,33 @@ func (f *fixer) index(n *yaml.Node) {
 var (
 	errMerged  = errors.New("merge key")
 	errMissing = errors.New("missing key")
+	errCycle   = errors.New("merge key cycle")
 )
+
+// walk is one lookup through merge keys. Each node a merge key brings in is
+// searched at most once (done), so aliases of aliases cannot expand into
+// more work than the file holds nodes, and a node met again while it is
+// being searched (open) is a cycle.
+type walk struct {
+	open, done map[*yaml.Node]bool
+}
 
 // lookup returns the key and value written for key in the mapping m. A key
 // that only a merge key (`<<:`) brings in returns errMerged: the fix would
-// belong to the anchored mapping, shared with whatever else merges it.
+// belong to the anchored mapping, shared with whatever else merges it. A
+// merge key that leads back to a mapping or list being searched returns
+// errCycle.
 func lookup(m *yaml.Node, key string) (k, v *yaml.Node, err error) {
+	w := &walk{open: map[*yaml.Node]bool{}, done: map[*yaml.Node]bool{}}
+	return w.lookup(m, key)
+}
+
+func (w *walk) lookup(m *yaml.Node, key string) (k, v *yaml.Node, err error) {
+	w.open[m] = true
+	defer func() {
+		delete(w.open, m)
+		w.done[m] = true
+	}()
 	var sources []*yaml.Node
 	for i := 0; i+1 < len(m.Content); i += 2 {
 		if m.Content[i].Tag == "!!merge" {
@@ -283,23 +304,52 @@ func lookup(m *yaml.Node, key string) (k, v *yaml.Node, err error) {
 			return m.Content[i], m.Content[i+1], nil
 		}
 	}
-	for len(sources) > 0 {
-		s := sources[0]
-		sources = sources[1:]
-		if s.Kind == yaml.AliasNode {
-			s = s.Alias
-		}
-		switch s.Kind {
-		case yaml.SequenceNode:
-			sources = append(sources, s.Content...)
-		case yaml.MappingNode:
-			if _, _, err := lookup(s, key); !errors.Is(err, errMissing) {
-				return nil, nil, errMerged
-			}
+	for _, s := range sources {
+		if err := w.source(s, key); err != nil {
+			return nil, nil, err
 		}
 	}
 	return nil, nil, errMissing
 }
+
+// source searches what a merge key brings in: nil when key is not in it.
+func (w *walk) source(s *yaml.Node, key string) error {
+	if s.Kind == yaml.AliasNode {
+		s = s.Alias
+	}
+	if s.Kind != yaml.SequenceNode && s.Kind != yaml.MappingNode {
+		return nil
+	}
+	switch {
+	case w.open[s]:
+		return errCycle
+	case w.done[s]:
+		return nil
+	}
+	if s.Kind == yaml.MappingNode {
+		if _, _, err := w.lookup(s, key); errors.Is(err, errCycle) {
+			return errCycle
+		} else if !errors.Is(err, errMissing) {
+			return errMerged
+		}
+		return nil
+	}
+	w.open[s] = true
+	defer func() {
+		delete(w.open, s)
+		w.done[s] = true
+	}()
+	for _, c := range s.Content {
+		if err := w.source(c, key); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// errCycleReason is what the user reads when a merge key leads back to
+// itself.
+const errCycleReason = "a merge key (<<:) refers to the mapping or list it is written in"
 
 // job returns the mapping of a job, or why the fix cannot go into it.
 func (f *fixer) job(name string) (k, v *yaml.Node, err error) {
@@ -308,6 +358,8 @@ func (f *fixer) job(name string) (k, v *yaml.Node, err error) {
 	}
 	k, v, err = lookup(f.root, name)
 	switch {
+	case errors.Is(err, errCycle):
+		return nil, nil, fmt.Errorf("%q cannot be found: %s", name, errCycleReason)
 	case errors.Is(err, errMerged):
 		return nil, nil, fmt.Errorf("%q comes from a merge key (<<:); fix the mapping it merges", name)
 	case err != nil:
@@ -359,6 +411,9 @@ func (f *fixer) defaultArtifacts() (k, v *yaml.Node, err error) {
 		return nil, nil, errors.New("the configuration could not be read")
 	}
 	_, d, err := lookup(f.root, "default")
+	if errors.Is(err, errCycle) {
+		return nil, nil, errors.New("default: cannot be found: " + errCycleReason)
+	}
 	if err == nil && d.Kind == yaml.AliasNode {
 		d = d.Alias
 	}
@@ -367,6 +422,8 @@ func (f *fixer) defaultArtifacts() (k, v *yaml.Node, err error) {
 	}
 	k, v, err = lookup(d, "artifacts")
 	switch {
+	case errors.Is(err, errCycle):
+		return nil, nil, errors.New("the default artifacts cannot be found: " + errCycleReason)
 	case errors.Is(err, errMerged):
 		return nil, nil, errors.New("the default artifacts come from a merge key (<<:); fix the mapping it merges")
 	case err != nil:
@@ -397,6 +454,8 @@ func (f *fixer) artifacts(name string, depth int) (k, v *yaml.Node, err error) {
 	switch {
 	case err == nil:
 		return k, v, nil
+	case errors.Is(err, errCycle):
+		return nil, nil, fmt.Errorf("the artifacts of %q cannot be found: %s", name, errCycleReason)
 	case errors.Is(err, errMerged):
 		return nil, nil, fmt.Errorf("the artifacts of %q come from a merge key (<<:); fix the mapping it merges", name)
 	}

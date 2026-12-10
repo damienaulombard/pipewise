@@ -73,8 +73,9 @@ the changelog of the release (see Releasing).
 ## Tests
 
 - Table-driven, fixtures in `testdata/`.
-- Golden files for the reports; regenerate with
-  `go test ./internal/report -update` and review the diff.
+- Golden files (the reports, the `lint --fix` diffs, the Homebrew formula);
+  regenerate with `go test ./internal/report ./internal/fix ./tools/formula
+  -update` and review the diff.
 - `internal/eval` stays at **100 % coverage**, enforced by `make cover-eval`
   in `make check` and in CI: every verdict depends on it.
 - `internal/rules` stays at **100 % coverage** too, enforced by
@@ -124,8 +125,8 @@ Releases come from the commits, through
   generates the formula from the release's `SHA256SUMS` (`tools/formula`) and
   pushes `Formula/pipewise.rb` to the tap `studio-fita/homebrew-tap`. It is
   the only job that receives the secret `HOMEBREW_TAP_TOKEN`, a fine-grained
-  token limited to that repository, Contents read and write. Releases up to
-  v0.6.0 have no formula: the first one comes with the next release. If the
+  token limited to that repository, Contents read and write. The formula
+  exists from v0.7.0 on; releases up to v0.6.0 have none. If the
   job fails, the release stays published; *Re-run failed jobs* runs it alone,
   and pushes nothing when the tap already has the formula at that version.
   A push refused with 401 or 403 means the token expired or lost its access:
