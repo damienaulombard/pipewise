@@ -1,6 +1,7 @@
 package fix
 
 import (
+	"bytes"
 	"flag"
 	"os"
 	"path/filepath"
@@ -671,6 +672,9 @@ func TestFixRedundantNeeded(t *testing.T) {
 		"needs job":    "b:\n  script: [b]\n  needs:\n    - job: a\n      artifacts: false\n",
 		"dependencies": "b:\n  script: [b]\n  dependencies: [a]\n",
 		"parent":       ".b:\n  needs: [a]\nb:\n  extends: .b\n  script: [b]\n",
+		"alias item":   ".n: &n a\nb:\n  script: [b]\n  needs: [*n]\n",
+		"alias entry":  ".j: &j {job: a}\nb:\n  script: [b]\n  needs:\n    - *j\n",
+		"alias list":   ".l: &l [a]\nb:\n  script: [b]\n  dependencies: *l\n",
 	}
 	for name, other := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -691,6 +695,107 @@ func TestFixRedundantNeeded(t *testing.T) {
 	data := []byte(a + "b:\n  script: [b]\n  needs:\n    - pipeline: other\n      job: x\n")
 	if res := Fix("ci.yml", data, rules.Analyze(data, opts), met); !strings.Contains(res.Diff, "-  rules:\n") {
 		t.Errorf("needs of another job: diff\n%s\nskipped %+v", res.Diff, res.Skipped)
+	}
+}
+
+// A job another job inherits, through extends: or a merge of its mapping,
+// is left as it is: rewriting its rules: would change the heir too.
+func TestFixRedundantInherited(t *testing.T) {
+	const viaExtends = `"a" is inherited by "deploy" through extends:, and its rules: would change too; fix it by hand`
+	const viaAnchor = `"a" is inherited by "deploy" through its anchor &a, and its rules: would change too; fix it by hand`
+	tests := []struct{ name, want string }{
+		{"extends", viaExtends},
+		{"extends-list", viaExtends},
+		{"hidden-heir", `"a" is inherited by ".t" through extends:, and its rules: would change too; fix it by hand`},
+		{"extends-alias", viaExtends},
+		{"extends-alias-list", viaExtends},
+		{"reference-rules", `"a" is referenced by "deploy" through !reference [a, rules], and its rules: would change too; fix it by hand`},
+		{"reference-item", `"a" is referenced by "deploy" through !reference [a, rules], and its rules: would change too; fix it by hand`},
+		{"reference-only", `"a" is referenced by "deploy" through !reference [a, only], and its rules: would change too; fix it by hand`},
+		{"reference-job", `"a" is referenced by ".copy" through !reference [a], and its rules: would change too; fix it by hand`},
+		{"merge-key", viaAnchor},
+		{"merge-key-list", viaAnchor},
+		{"alias", viaAnchor},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			data, err := os.ReadFile(filepath.Join("..", "..", "testdata", "fix", "inherited", tt.name+".gitlab-ci.yml"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			res := Fix("ci.yml", data, rules.Analyze(data, opts), met)
+			var got []string
+			for _, s := range res.Skipped {
+				if s.Job == "a" {
+					got = append(got, s.Reason)
+				}
+			}
+			if len(got) != 1 || got[0] != tt.want {
+				t.Errorf("skipped %q, want [%q]", got, tt.want)
+			}
+			// The block of a, up to the blank line after it, is kept.
+			whole := append([]byte("\n"), data...)
+			block := whole[bytes.Index(whole, []byte("\na:"))+1:]
+			block = block[:bytes.Index(block, []byte("\n\n"))+1]
+			if !bytes.Contains(res.Fixed, block) {
+				t.Errorf("a was rewritten:\n%s", res.Diff)
+			}
+		})
+	}
+}
+
+// A job that nothing inherits is fixed: an unused anchor on it, another
+// job extending a key of a similar name, or extends: inside another key.
+func TestFixRedundantNotInherited(t *testing.T) {
+	const a = "  script: [a]\n  interruptible: true\n  rules:\n    - if: $CI_PIPELINE_SOURCE == \"merge_request_event\"\n    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH\n"
+	tests := map[string]string{
+		"unused anchor":       "a: &a\n" + a,
+		"other parent":        "a:\n" + a + ".a:\n  image: x\nb:\n  extends: .a\n  script: [b]\n",
+		"nested extends":      "a:\n" + a + "b:\n  script: [b]\n  variables:\n    extends: a\n",
+		"other parents":       "a:\n" + a + ".a:\n  image: x\nb:\n  extends: [.a]\n  script: [b]\n",
+		"reference to script": "a:\n" + a + "b:\n  script: !reference [a, script]\n",
+		"reference to other":  "a:\n" + a + ".o:\n  rules:\n    - if: $X\nb:\n  script: [b]\n  rules: !reference [.o, rules]\n",
+		"extends a mapping":   "a:\n" + a + ".p:\n  image: x\nb:\n  extends: {a: x}\n  script: [b]\n",
+		"alias of a value":    "a:\n" + a + "  variables: &v {X: \"1\"}\nb:\n  script: [b]\n  variables: *v\n",
+	}
+	for name, src := range tests {
+		t.Run(name, func(t *testing.T) {
+			data := []byte(src)
+			res := Fix("ci.yml", data, rules.Analyze(data, opts), met)
+			for _, s := range res.Skipped {
+				if s.Job == "a" {
+					t.Errorf("a skipped: %s", s.Reason)
+				}
+			}
+			if !strings.Contains(res.Diff, "-  rules:\n") {
+				t.Errorf("a not rewritten:\n%s", res.Diff)
+			}
+		})
+	}
+}
+
+// A file with include: may hold heirs pipewise cannot see: redundant-job is
+// left to the merged configuration, and the other rules are still fixed.
+func TestFixRedundantInclude(t *testing.T) {
+	const reason = `the configuration includes other files (include:), whose jobs may inherit "build" or need it; ` +
+		"run --fix on the merged configuration that pipewise fetch prints instead"
+	for _, name := range []string{"string", "list"} {
+		t.Run(name, func(t *testing.T) {
+			data, err := os.ReadFile(filepath.Join("..", "..", "testdata", "fix", "include", name+".gitlab-ci.yml"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			res := Fix("ci.yml", data, rules.Analyze(data, opts), met)
+			compareSkips(t, skips(t, res), []skip{{"redundant-job", "build", reason}})
+			for _, line := range []string{"+  interruptible: true\n", "+    expire_in: 1 week\n"} {
+				if !strings.Contains(res.Diff, line) {
+					t.Errorf("diff has no %q:\n%s", line, res.Diff)
+				}
+			}
+			if strings.Contains(res.Diff, "-  rules:") || strings.Contains(res.Diff, "+  rules:") {
+				t.Errorf("rules: rewritten:\n%s", res.Diff)
+			}
+		})
 	}
 }
 

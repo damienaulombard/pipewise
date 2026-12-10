@@ -1,0 +1,8 @@
+a:
+  script: [a]
+  interruptible: true
+  only: [branches, tags]
+
+deploy:
+  script: [d]
+  only: !reference [a, only]

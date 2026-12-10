@@ -572,9 +572,16 @@ func (f *fixer) redundant(name string, jobs map[string]eval.JobResult, opts Opti
 	if err := blockMapping(k, v, fmt.Sprintf("job %q is", name)); err != nil {
 		return nil, err
 	}
+	if _, _, err := lookup(f.root, "include"); !errors.Is(err, errMissing) {
+		return nil, fmt.Errorf("the configuration includes other files (include:), whose jobs may inherit %q or need it; "+
+			"run --fix on the merged configuration that pipewise fetch prints instead", name)
+	}
 	if other := f.neededBy(name); other != "" {
 		return nil, fmt.Errorf("%q is in the needs: or dependencies: of %q, and GitLab rejects a pipeline "+
 			"where a job needs one that is not in it; fix it by hand", name, other)
+	}
+	if how := f.inheritedBy(name, v); how != "" {
+		return nil, fmt.Errorf("%q %s, and its rules: would change too; fix it by hand", name, how)
 	}
 
 	var own []entry
@@ -630,6 +637,94 @@ func (f *fixer) neededBy(name string) string {
 		}
 	}
 	return ""
+}
+
+// inheritedBy tells which key of the file inherits the job named name,
+// whose mapping is v, and how: through extends: (a name or a list of
+// names), through an alias of the job's anchor, merged (<<:) or used as a
+// whole, or through a !reference to the job, its rules:, only: or except:.
+// It returns an empty string when nothing inherits the job.
+func (f *fixer) inheritedBy(name string, v *yaml.Node) string {
+	for i := 0; i+1 < len(f.root.Content); i += 2 {
+		k, m := f.root.Content[i], f.root.Content[i+1]
+		if v.Anchor != "" && aliases(m, v) {
+			return fmt.Sprintf("is inherited by %q through its anchor &%s", k.Value, v.Anchor)
+		}
+		if ref := reference(m, name); ref != "" {
+			return fmt.Sprintf("is referenced by %q through %s", k.Value, ref)
+		}
+		if m.Kind != yaml.MappingNode {
+			continue
+		}
+		for j := 0; j+1 < len(m.Content); j += 2 {
+			if m.Content[j].Value == "extends" && extendsName(m.Content[j+1], name) {
+				return fmt.Sprintf("is inherited by %q through extends:", k.Value)
+			}
+		}
+	}
+	return ""
+}
+
+// reference returns the first !reference in n, at any depth, to the job
+// named name as a whole or to the keys the redundant-job fix rewrites, as
+// written: empty when there is none. Aliases are not followed.
+func reference(n *yaml.Node, name string) string {
+	if n.Kind == yaml.SequenceNode && n.Tag == "!reference" && len(n.Content) > 0 &&
+		n.Content[0].Kind == yaml.ScalarNode && n.Content[0].Value == name {
+		parts := []string{name}
+		if len(n.Content) > 1 {
+			key := n.Content[1]
+			if key.Kind != yaml.ScalarNode || key.Value != "rules" && key.Value != "only" && key.Value != "except" {
+				return ""
+			}
+			parts = append(parts, key.Value)
+		}
+		return "!reference [" + strings.Join(parts, ", ") + "]"
+	}
+	for _, c := range n.Content {
+		if ref := reference(c, name); ref != "" {
+			return ref
+		}
+	}
+	return ""
+}
+
+// aliases tells whether n is, or holds, an alias of target. The aliases
+// are not followed: what they point to is searched where it is written.
+func aliases(n, target *yaml.Node) bool {
+	if n.Kind == yaml.AliasNode {
+		return n.Alias == target
+	}
+	for _, c := range n.Content {
+		if aliases(c, target) {
+			return true
+		}
+	}
+	return false
+}
+
+// extendsName tells whether an extends: value, a name or a list of names,
+// names the job.
+func extendsName(n *yaml.Node, job string) bool {
+	if n.Kind == yaml.AliasNode {
+		n = n.Alias
+	}
+	switch n.Kind {
+	case yaml.ScalarNode:
+		return n.Value == job
+	case yaml.SequenceNode:
+	default:
+		return false
+	}
+	for _, item := range n.Content {
+		if item.Kind == yaml.AliasNode {
+			item = item.Alias
+		}
+		if item.Kind == yaml.ScalarNode && item.Value == job {
+			return true
+		}
+	}
+	return false
 }
 
 // names tells whether a needs: or dependencies: value names the job: as an

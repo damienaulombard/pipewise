@@ -176,6 +176,32 @@ func TestLintFixRedundant(t *testing.T) {
 	}
 }
 
+// Without both preconditions, --fix still fixes the other rules and names
+// the redundant-job finding it leaves.
+func TestLintFixRedundantSkippedOthersFixed(t *testing.T) {
+	path := writeConfig(t, `build:
+  script: [make build]
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+`)
+	r := pipewise(t, "", "lint", "--fix", "--fail-on", "none", path)
+	name := filepath.ToSlash(path)
+	want := "--- a/" + name + "\n+++ b/" + name + "\n" + `@@ -1,4 +1,5 @@
+ build:
++  interruptible: true
+   script: [make build]
+   rules:
+     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+`
+	wantErr := "pipewise: --fix skipped redundant-job on job \"build\" (line 1): " +
+		"merged results pipelines are not known to be enabled (--merged-results-pipelines=unknown)"
+	if r.code != exitOK || r.stdout != want || !strings.HasPrefix(r.stderr, wantErr) ||
+		strings.Count(r.stderr, "\n") != 1 {
+		t.Errorf("got %+v\nwant stdout\n%s\nwant stderr starting with %q", r, want, wantErr)
+	}
+}
+
 func TestLintFixRedundantFlags(t *testing.T) {
 	path := writeConfig(t, redundantConfig)
 	tests := []struct {

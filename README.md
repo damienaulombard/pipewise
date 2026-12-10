@@ -110,10 +110,15 @@ Otherwise each `redundant-job` finding is named on standard error, with the
 setting that is missing and where to turn it on in GitLab. pipewise does not
 read these settings from GitLab: `lint` stays offline. A job whose `only:` or
 `except:` comes from `extends`, whose `rules:` holds an anchor other jobs
-may use or a rule that sets more than `if:` (`variables:`, `when:`, ...), or
-that another job of the file lists in its `needs:` or `dependencies:`, is
-left as it is, with the reason. The new `rules:` keeps only that one event:
-the job no longer runs in other pipelines its old `rules:` allowed, such as
+may use or a rule that sets more than `if:` (`variables:`, `when:`, ...),
+that another job of the file lists in its `needs:` or `dependencies:`, or
+that another job inherits (through `extends:`, a `<<:` merge or an alias of
+the job's anchor, or a `!reference` to the job or to its `rules:`, `only:`
+or `except:`), is left as it is, with the reason. In a file with
+`include:`, every `redundant-job` finding is left as it is: a job of an
+included file may inherit or need it; run `--fix` on the merged
+configuration that `pipewise fetch` prints instead. The new `rules:` keeps
+only that one event: the job no longer runs in other pipelines its old `rules:` allowed, such as
 scheduled or API pipelines; review the diff before applying it.
 
 The exit code is the one `lint` gives without `--fix`. `--fix` needs a file,
