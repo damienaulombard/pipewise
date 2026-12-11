@@ -182,6 +182,22 @@ func TestParseProblems(t *testing.T) {
 		{"outside the repository", "on: push\njobs:\n  a:\n    uses: ./../other/.github/workflows/b.yml\n",
 			[]config.Problem{{Kind: KindUnresolvedWorkflow, Job: "a", Line: 4,
 				Message: `uses: ./../other/.github/workflows/b.yml points outside the repository; its jobs are not analysed`}}},
+		// path.Clean of "/etc/passwd" is absolute: a reader that does not
+		// confine itself to the repository would read it.
+		{"absolute after ./", "on: push\njobs:\n  a:\n    uses: .//etc/passwd\n",
+			[]config.Problem{{Kind: KindUnresolvedWorkflow, Job: "a", Line: 4,
+				Message: `uses: .//etc/passwd points outside the repository; its jobs are not analysed`}}},
+		{"absolute after several slashes", "on: push\njobs:\n  a:\n    uses: .///.github/workflows/reusable.yml\n",
+			[]config.Problem{{Kind: KindUnresolvedWorkflow, Job: "a", Line: 4,
+				Message: `uses: .///.github/workflows/reusable.yml points outside the repository; its jobs are not analysed`}}},
+		// Valid with path semantics, but a Windows drive or backslashes
+		// would leave the repository through filepath.Join.
+		{"drive letter", "on: push\njobs:\n  a:\n    uses: ./C:/Windows/x.yml\n",
+			[]config.Problem{{Kind: KindUnresolvedWorkflow, Job: "a", Line: 4,
+				Message: `uses: ./C:/Windows/x.yml points outside the repository; its jobs are not analysed`}}},
+		{"backslashes", "on: push\njobs:\n  a:\n    uses: './..\\..\\x.yml'\n",
+			[]config.Problem{{Kind: KindUnresolvedWorkflow, Job: "a", Line: 4,
+				Message: `uses: ./..\..\x.yml points outside the repository; its jobs are not analysed`}}},
 		{"missing local", "on: push\njobs:\n  a:\n    uses: ./.github/workflows/missing.yml\n",
 			[]config.Problem{{Kind: KindUnresolvedWorkflow, Job: "a", Line: 4,
 				Message: `uses: ./.github/workflows/missing.yml: no such file in the repository; its jobs are not analysed`}}},

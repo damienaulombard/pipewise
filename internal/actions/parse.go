@@ -372,8 +372,12 @@ func (p *parser) call(job string, line int, ref string) *Call {
 		p.parseError(job, line, "uses: %s: a workflow in the same repository takes no @ref", ref)
 		return c
 	}
+	// The name goes to the read function as a path from the repository
+	// root: a valid io/fs path (relative, slash-separated, no ".."), so
+	// not ".//etc/passwd", and with no backslash or colon, which a Windows
+	// filepath.Join would read as a separator or a drive.
 	name := path.Clean(strings.TrimPrefix(ref, "./"))
-	if name == ".." || strings.HasPrefix(name, "../") {
+	if !fs.ValidPath(name) || strings.ContainsAny(name, `\:`) {
 		p.problem(KindUnresolvedWorkflow, job, line, "uses: %s points outside the repository; its jobs are not analysed", ref)
 		return c
 	}

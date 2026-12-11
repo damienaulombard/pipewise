@@ -252,6 +252,56 @@ that validates the report strictly against an older schema must take the
 schema of the newer version, or accept rule ids it does not know. Nothing
 else in the shape or the ids changes without a major version.
 
+## Go package
+
+The analysis is also a Go package, `github.com/damienaulombard/pipewise`, for
+programs that would otherwise run `pipewise lint --format json` and read its
+output:
+
+```go
+report, err := pipewise.Analyze(src, pipewise.Options{File: ".gitlab-ci.yml"})
+if err != nil {
+	return err // invalid options only
+}
+for _, f := range report.Findings {
+	fmt.Printf("%s:%d: %s %s\n", report.File, f.Line, f.Severity, f.Rule)
+}
+```
+
+Its whole API:
+
+- `Analyze(src []byte, opts Options) (Report, error)` analyses a GitLab CI
+  configuration or a GitHub Actions workflow, as `pipewise lint` does. The
+  error is only for invalid options; a configuration pipewise cannot read is
+  reported as findings, as on the command line.
+- `Options`: `File`, the name reported, which also tells GitLab CI from GitHub
+  Actions as `--platform auto` does; `Platform` (`PlatformAuto`, the default,
+  `PlatformGitLab` or `PlatformGitHubActions`); `DefaultBranch` (`main` when
+  empty); `SkipBranchPipelinesForMRs` (`SettingUnknown`, the default,
+  `SettingTrue` or `SettingFalse`); and `ReadFile`, which reads the local
+  reusable workflows a GitHub Actions workflow calls (when nil, they are
+  reported as `unresolved-workflow`). The name `ReadFile` gets comes from the
+  `uses:` of the analysed file, so it is untrusted: it is always a valid
+  `io/fs` path relative to the repository root (slash-separated, no `..`, no
+  backslash or drive letter; any other `uses:` is reported as
+  `unresolved-workflow` without calling `ReadFile`), and `ReadFile` should
+  still confine its reads to the repository, with an `os.Root` or an `fs.FS`
+  such as `os.DirFS`.
+- `Report`, with `Finding`, `Job`, `Verdicts` and `Summary`: field for field
+  the report of `lint --format json`, with the same JSON names. Encoded with a
+  `json.Encoder` with `SetIndent("", "  ")` and `SetEscapeHTML(false)`, it is
+  byte for byte what the CLI prints, and it validates against
+  `schema/lint.json`.
+- `Severity` (`SeverityError`, `SeverityWarning`, `SeverityInfo`), `Verdict`
+  (`VerdictRuns`, `VerdictSkipped`, `VerdictManual`, `VerdictMaybe`),
+  `Platform` and `Setting`: their values are those of the JSON report.
+
+The parser, the evaluator, the rules, `--fix` and the GitLab client stay
+internal. The package follows the compatibility of the JSON report: its
+exported identifiers change only with a major version of pipewise. The
+documentation and examples are on
+[pkg.go.dev](https://pkg.go.dev/github.com/damienaulombard/pipewise).
+
 ## Why these rules
 
 CI observability tools measure durations, trends and flaky tests. None of

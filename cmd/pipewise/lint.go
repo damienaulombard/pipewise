@@ -9,16 +9,19 @@ import (
 
 	"github.com/spf13/cobra"
 
+	lib "github.com/damienaulombard/pipewise"
 	"github.com/damienaulombard/pipewise/internal/eval"
 	"github.com/damienaulombard/pipewise/internal/fix"
 	"github.com/damienaulombard/pipewise/internal/report"
 	"github.com/damienaulombard/pipewise/internal/rules"
 )
 
-var failOnLevels = map[string]rules.Severity{
-	"error":   rules.Error,
-	"warning": rules.Warning,
-	"info":    rules.Info,
+// failOnLevels ranks the severities --fail-on takes: a finding fails the
+// command when its rank is at least the threshold's.
+var failOnLevels = map[string]int{
+	"info":    0,
+	"warning": 1,
+	"error":   2,
 }
 
 var settingValues = map[string]eval.Truth{
@@ -26,6 +29,20 @@ var settingValues = map[string]eval.Truth{
 	"false":   eval.False,
 	"unknown": eval.Unknown,
 }
+
+// librarySettings and libraryPlatforms give the options of the public
+// package for the checked flags.
+var (
+	librarySettings = map[eval.Truth]lib.Setting{
+		eval.True:    lib.SettingTrue,
+		eval.False:   lib.SettingFalse,
+		eval.Unknown: lib.SettingUnknown,
+	}
+	libraryPlatforms = map[string]lib.Platform{
+		platformGitLab: lib.PlatformGitLab,
+		platformGitHub: lib.PlatformGitHubActions,
+	}
+)
 
 type lintOptions struct {
 	format        string
@@ -82,7 +99,7 @@ func newLintCmd() *cobra.Command {
 }
 
 func lint(cmd *cobra.Command, path string, o lintOptions) error {
-	render, ok := map[string]func(io.Writer, string, *rules.Outcome) error{
+	render, ok := map[string]func(io.Writer, lib.Report) error{
 		"text": report.Text,
 		"json": report.JSON,
 	}[o.format]
@@ -110,17 +127,26 @@ func lint(cmd *cobra.Command, path string, o lintOptions) error {
 	if err != nil {
 		return err
 	}
-	var outcome *rules.Outcome
-	if platform == platformGitHub {
-		outcome = rules.AnalyzeWorkflow(data, workflowReader(path), opts)
-	} else {
-		outcome = rules.Analyze(data, opts)
+	// The report and the exit code come from the public package, so that
+	// the CLI and the library cannot drift apart. With --fix, the diff comes
+	// from a second analysis by rules.Analyze: fix.Fix needs the internal
+	// outcome.
+	rep, err := lib.Analyze(data, lib.Options{
+		File:                      name,
+		Platform:                  libraryPlatforms[platform],
+		DefaultBranch:             opts.DefaultBranch,
+		SkipBranchPipelinesForMRs: librarySettings[opts.SkipBranchPipelinesForMRs],
+		ReadFile:                  workflowReader(path),
+	})
+	if err != nil {
+		return err
 	}
 	if o.fix {
-		if err := writeFix(cmd, path, data, outcome, fixOpts); err != nil {
+		// --fix applies to GitLab CI configurations only.
+		if err := writeFix(cmd, path, data, rules.Analyze(data, opts), fixOpts); err != nil {
 			return err
 		}
-	} else if err := render(cmd.OutOrStdout(), name, outcome); err != nil {
+	} else if err := render(cmd.OutOrStdout(), rep); err != nil {
 		return fmt.Errorf("write the report: %w", err)
 	}
 
@@ -128,8 +154,8 @@ func lint(cmd *cobra.Command, path string, o lintOptions) error {
 		return nil
 	}
 	n := 0
-	for _, finding := range outcome.Findings {
-		if finding.Severity >= threshold {
+	for _, finding := range rep.Findings {
+		if failOnLevels[string(finding.Severity)] >= threshold {
 			n++
 		}
 	}
