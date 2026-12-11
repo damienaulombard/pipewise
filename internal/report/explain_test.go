@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/damienaulombard/pipewise/internal/actions"
@@ -158,11 +159,12 @@ func TestExplainJSONContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	var r struct {
-		Schema int    `json:"schema"`
-		File   string `json:"file"`
-		Job    string `json:"job"`
-		Line   int    `json:"line"`
-		Events []struct {
+		Schema   int    `json:"schema"`
+		Platform string `json:"platform"`
+		File     string `json:"file"`
+		Job      string `json:"job"`
+		Line     int    `json:"line"`
+		Events   []struct {
 			Event     string `json:"event"`
 			Verdict   string `json:"verdict"`
 			DecidedBy struct {
@@ -184,7 +186,7 @@ func TestExplainJSONContract(t *testing.T) {
 	if err := dec.Decode(&r); err != nil {
 		t.Fatal(err)
 	}
-	if r.Schema != 1 || r.File != "ci.yml" || r.Job != "test" || r.Line != 9 || len(r.Events) != 3 {
+	if r.Schema != 1 || r.Platform != "gitlab" || r.File != "ci.yml" || r.Job != "test" || r.Line != 9 || len(r.Events) != 3 {
 		t.Fatalf("header = %+v", r)
 	}
 	// Rule 1 of job test is written on line 13 of the fixture.
@@ -200,6 +202,31 @@ func TestExplainJSONContract(t *testing.T) {
 	}
 	if got := events; got[0] != "merge_request" || got[1] != "default_branch" || got[2] != "tag" {
 		t.Errorf("events = %v", got)
+	}
+}
+
+// TestExplainJSONPlatform pins the platform of the explanation, right after
+// schema: it says which shape decided_by has.
+func TestExplainJSONPlatform(t *testing.T) {
+	var gitlab, actions bytes.Buffer
+	if err := ExplainJSON(&gitlab, "ci.yml", explained(t, "deploy")); err != nil {
+		t.Fatal(err)
+	}
+	if err := ExplainWorkflowJSON(&actions, "ci.yml", explainedWorkflow(t, "two-events.yml", "test")); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		name string
+		got  string
+		want string
+	}{
+		{"GitLab CI job", gitlab.String(), "gitlab"},
+		{"GitHub Actions job", actions.String(), "github-actions"},
+	} {
+		want := "{\n  \"schema\": 1,\n  \"platform\": \"" + tt.want + "\",\n"
+		if !strings.HasPrefix(tt.got, want) {
+			t.Errorf("%s: the explanation does not start with %q:\n%s", tt.name, want, tt.got)
+		}
 	}
 }
 
@@ -306,11 +333,12 @@ func TestExplainWorkflowJSONContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	var r struct {
-		Schema int    `json:"schema"`
-		File   string `json:"file"`
-		Job    string `json:"job"`
-		Line   int    `json:"line"`
-		Events []struct {
+		Schema   int    `json:"schema"`
+		Platform string `json:"platform"`
+		File     string `json:"file"`
+		Job      string `json:"job"`
+		Line     int    `json:"line"`
+		Events   []struct {
 			Event     string `json:"event"`
 			Verdict   string `json:"verdict"`
 			DecidedBy struct {
@@ -343,7 +371,7 @@ func TestExplainWorkflowJSONContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The job is written in the reusable workflow: file and line point there.
-	if r.Schema != 1 || r.File != ".github/workflows/publish.yml" || r.Job != "release/upload" || r.Line != 8 || len(r.Events) != 3 {
+	if r.Schema != 1 || r.Platform != "github-actions" || r.File != ".github/workflows/publish.yml" || r.Job != "release/upload" || r.Line != 8 || len(r.Events) != 3 {
 		t.Fatalf("header = %+v", r)
 	}
 	tag := r.Events[2]

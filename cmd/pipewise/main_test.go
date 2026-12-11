@@ -128,13 +128,14 @@ func TestLintOutput(t *testing.T) {
 	js := pipewise(t, "", "lint", "--format", "json", all)
 	var report struct {
 		Schema   int    `json:"schema"`
+		Platform string `json:"platform"`
 		File     string `json:"file"`
 		Findings []any  `json:"findings"`
 	}
 	if err := json.Unmarshal([]byte(js.stdout), &report); err != nil {
 		t.Fatalf("JSON report: %v\n%s", err, js.stdout)
 	}
-	if report.Schema != 1 || report.File != all || len(report.Findings) != 13 {
+	if report.Schema != 1 || report.Platform != "gitlab" || report.File != all || len(report.Findings) != 13 {
 		t.Errorf("JSON report = %+v", report)
 	}
 }

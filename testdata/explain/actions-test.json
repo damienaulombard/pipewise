@@ -1,5 +1,6 @@
 {
   "schema": 1,
+  "platform": "github-actions",
   "file": ".github/workflows/two-events.yml",
   "job": "test",
   "line": 7,

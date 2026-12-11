@@ -12,8 +12,9 @@ import (
 	"github.com/damienaulombard/pipewise/internal/rules"
 )
 
-// Schema is the version of the JSON report. It changes with any change a
-// consumer could break on.
+// Schema is the version of the JSON reports, whose shape is published in
+// schema/lint.json and schema/explain.json. Shape 1 is frozen: it changes
+// only with a major version of pipewise, and Schema with it.
 const Schema = 1
 
 // textWidth is where explanations wrap.
@@ -110,9 +111,11 @@ func count(findings []rules.Finding) summary {
 	return s
 }
 
-// The JSON report. Field names are part of pipewise's public interface.
+// The JSON report, described by schema/lint.json. Field names are part of
+// pipewise's public interface.
 type jsonReport struct {
 	Schema   int           `json:"schema"`
+	Platform string        `json:"platform"`
 	File     string        `json:"file"`
 	Findings []jsonFinding `json:"findings"`
 	Jobs     []jsonJob     `json:"jobs"`
@@ -155,6 +158,7 @@ func verdicts(v [3]eval.Verdict) jsonVerdicts {
 func JSON(w io.Writer, file string, o *rules.Outcome) error {
 	r := jsonReport{
 		Schema:   Schema,
+		Platform: o.Platform.String(),
 		File:     file,
 		Findings: []jsonFinding{},
 		Jobs:     []jsonJob{},

@@ -1,5 +1,6 @@
 {
   "schema": 1,
+  "platform": "gitlab",
   "file": ".gitlab-ci.yml",
   "job": "deploy",
   "line": 15,

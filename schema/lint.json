@@ -1,0 +1,140 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "pipewise lint report",
+  "description": "The output of `pipewise lint --format json`, schema 1. This shape and the rule ids are frozen: they change only with a major version of pipewise. Strings that have no value are empty (\"\"), not omitted, except `job` and `file`, which are omitted when they do not apply.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "platform", "file", "findings", "jobs", "summary"],
+  "properties": {
+    "schema": {
+      "description": "Version of this shape. Always 1; it changes only with a major version of pipewise.",
+      "const": 1
+    },
+    "platform": {
+      "description": "What the analysed file was read as: a GitLab CI configuration or a GitHub Actions workflow.",
+      "enum": ["gitlab", "github-actions"]
+    },
+    "file": {
+      "description": "The analysed file as given on the command line, or \"<stdin>\".",
+      "type": "string"
+    },
+    "findings": {
+      "description": "Every finding, sorted by file (the analysed file first), then line, rule id and job. Empty when there is none.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/finding" }
+    },
+    "jobs": {
+      "description": "Every job that got verdicts, in the order of the file. Empty when there is none.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/job" }
+    },
+    "summary": {
+      "description": "The number of findings of each severity.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["error", "warning", "info"],
+      "properties": {
+        "error": { "type": "integer", "minimum": 0 },
+        "warning": { "type": "integer", "minimum": 0 },
+        "info": { "type": "integer", "minimum": 0 }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": { "required": ["platform"], "properties": { "platform": { "const": "gitlab" } } },
+      "then": {
+        "description": "A GitLab CI configuration is one file: no finding or job names another one.",
+        "properties": {
+          "findings": { "items": { "not": { "required": ["file"] } } },
+          "jobs": { "items": { "not": { "required": ["file"] } } }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "finding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rule", "severity", "line", "message", "explanation", "suggestion"],
+      "properties": {
+        "rule": {
+          "description": "The rule id: one of the rules, or a problem met while reading the configuration (parse-error, unresolved-include, unresolved-reference, unresolved-workflow). Ids never change without a major version of pipewise.",
+          "enum": [
+            "redundant-job",
+            "no-rules",
+            "missing-interruptible",
+            "floating-image",
+            "artifacts-no-expiry",
+            "no-cache",
+            "e2e-everywhere",
+            "version-baked-at-build",
+            "stages-without-needs",
+            "parse-error",
+            "unresolved-include",
+            "unresolved-reference",
+            "unresolved-workflow"
+          ]
+        },
+        "severity": { "enum": ["error", "warning", "info"] },
+        "job": {
+          "description": "The job the finding is about. Omitted when the finding is not about one job (default:, the whole file, several jobs).",
+          "type": "string",
+          "minLength": 1
+        },
+        "file": {
+          "description": "GitHub Actions only: the workflow the finding is in, from the repository root, when it is not the analysed file (a reusable workflow it calls). Omitted otherwise; line is then a line of the analysed file.",
+          "type": "string",
+          "minLength": 1
+        },
+        "line": {
+          "description": "The 1-based line the finding is about, or 0 when it has no line (a file that cannot be read at all, for example).",
+          "type": "integer",
+          "minimum": 0
+        },
+        "message": { "description": "What was found, in one sentence.", "type": "string" },
+        "explanation": { "description": "Why it matters.", "type": "string" },
+        "suggestion": {
+          "description": "A YAML snippet that fixes the finding, or \"\" when there is none.",
+          "type": "string"
+        }
+      }
+    },
+    "job": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "line", "verdicts"],
+      "properties": {
+        "name": {
+          "description": "The job name. A job of a GitHub Actions reusable workflow is named after the job calling it, as in build/compile.",
+          "type": "string"
+        },
+        "file": {
+          "description": "GitHub Actions only: the workflow the job is written in, when it is not the analysed file. Omitted otherwise.",
+          "type": "string",
+          "minLength": 1
+        },
+        "line": {
+          "description": "The 1-based line of the job, or 0 when it is not known.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "verdicts": {
+          "description": "Whether the job runs on each simulated event.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["merge_request", "default_branch", "tag"],
+          "properties": {
+            "merge_request": { "$ref": "#/$defs/verdict" },
+            "default_branch": { "$ref": "#/$defs/verdict" },
+            "tag": { "$ref": "#/$defs/verdict" }
+          }
+        }
+      }
+    },
+    "verdict": {
+      "description": "runs, skipped, manual (the job waits for someone to start it), or maybe (the configuration alone cannot decide).",
+      "enum": ["runs", "skipped", "manual", "maybe"]
+    }
+  }
+}
