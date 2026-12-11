@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.10.0](https://github.com/damienaulombard/pipewise/compare/v0.9.0...v0.10.0) (2026-12-11)
+
+
+### Features
+
+* **api:** expose the analysis as a public Go package ([#125](https://github.com/damienaulombard/pipewise/issues/125)) ([33ad1d1](https://github.com/damienaulombard/pipewise/commit/33ad1d150255924cdeee5443143226b951651a0f)), closes [#36](https://github.com/damienaulombard/pipewise/issues/36)
+* **report:** publish JSON schemas and add a platform field ([#123](https://github.com/damienaulombard/pipewise/issues/123)) ([d33dea8](https://github.com/damienaulombard/pipewise/commit/d33dea83d436c844862a0447c5ed349f82cfd447)), closes [#35](https://github.com/damienaulombard/pipewise/issues/35)
+
 ## [0.9.0](https://github.com/damienaulombard/pipewise/compare/v0.8.0...v0.9.0) (2026-12-10)
 
 
