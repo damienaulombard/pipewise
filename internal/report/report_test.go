@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/damienaulombard/pipewise"
 	"github.com/damienaulombard/pipewise/internal/actions"
 	"github.com/damienaulombard/pipewise/internal/eval"
 	"github.com/damienaulombard/pipewise/internal/rules"
@@ -19,13 +20,24 @@ import (
 // Regenerate the golden files with: go test ./internal/report -update
 var update = flag.Bool("update", false, "rewrite the golden files")
 
-func outcome(t *testing.T, name string) *rules.Outcome {
+// analyze analyses a GitLab CI configuration of testdata/report, reported
+// as file, with the project setting false, as the golden files are.
+func analyze(t *testing.T, name, file string) pipewise.Report {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join("..", "..", "testdata", "report", name))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return rules.Analyze(data, eval.Options{DefaultBranch: "main"})
+	return mustAnalyze(t, data, pipewise.Options{File: file, SkipBranchPipelinesForMRs: pipewise.SettingFalse})
+}
+
+func mustAnalyze(t *testing.T, data []byte, opts pipewise.Options) pipewise.Report {
+	t.Helper()
+	r, err := pipewise.Analyze(data, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
 }
 
 func golden(t *testing.T, name string, got []byte) {
@@ -48,12 +60,12 @@ func golden(t *testing.T, name string, got []byte) {
 func TestGolden(t *testing.T) {
 	for _, name := range []string{"all-rules", "clean"} {
 		t.Run(name, func(t *testing.T) {
-			o := outcome(t, name+".gitlab-ci.yml")
+			r := analyze(t, name+".gitlab-ci.yml", ".gitlab-ci.yml")
 			var text, js bytes.Buffer
-			if err := Text(&text, ".gitlab-ci.yml", o); err != nil {
+			if err := Text(&text, r); err != nil {
 				t.Fatal(err)
 			}
-			if err := JSON(&js, ".gitlab-ci.yml", o); err != nil {
+			if err := JSON(&js, r); err != nil {
 				t.Fatal(err)
 			}
 			if !json.Valid(js.Bytes()) {
@@ -70,7 +82,7 @@ func TestGolden(t *testing.T) {
 // the fixture.
 func TestAllRulesFixtureCoversEveryRule(t *testing.T) {
 	found := map[string]bool{}
-	for _, f := range outcome(t, "all-rules.gitlab-ci.yml").Findings {
+	for _, f := range analyze(t, "all-rules.gitlab-ci.yml", ".gitlab-ci.yml").Findings {
 		found[f.Rule] = true
 	}
 	for _, r := range rules.All() {
@@ -83,7 +95,7 @@ func TestAllRulesFixtureCoversEveryRule(t *testing.T) {
 // TestJSONContract pins the field names and shapes consumers rely on.
 func TestJSONContract(t *testing.T) {
 	var buf bytes.Buffer
-	if err := JSON(&buf, "ci.yml", outcome(t, "all-rules.gitlab-ci.yml")); err != nil {
+	if err := JSON(&buf, analyze(t, "all-rules.gitlab-ci.yml", "ci.yml")); err != nil {
 		t.Fatal(err)
 	}
 	var r map[string]any
@@ -123,23 +135,31 @@ func TestJSONContract(t *testing.T) {
 	}
 }
 
+// TestOneSchemaVersion: the lint report of the public package and the
+// explanations carry the same schema version.
+func TestOneSchemaVersion(t *testing.T) {
+	if got := analyze(t, "clean.gitlab-ci.yml", "ci.yml").Schema; got != Schema {
+		t.Errorf("pipewise.Report.Schema = %d, explanations use %d", got, Schema)
+	}
+}
+
 // TestJSONPlatform pins the platform of the report, always present, right
 // after schema: a consumer reads it before the rest.
 func TestJSONPlatform(t *testing.T) {
 	tests := []struct {
 		name string
-		o    *rules.Outcome
+		r    pipewise.Report
 		want string
 	}{
-		{"GitLab CI configuration", outcome(t, "clean.gitlab-ci.yml"), "gitlab"},
-		{"GitHub Actions workflow", workflowOutcome(t, "report.yml"), "github-actions"},
-		{"GitHub Actions workflow without jobs", rules.AnalyzeWorkflow([]byte("on: push\n"), nil, eval.Options{DefaultBranch: "main"}), "github-actions"},
-		{"empty outcome", &rules.Outcome{}, "gitlab"},
+		{"GitLab CI configuration", analyze(t, "clean.gitlab-ci.yml", "ci.yml"), "gitlab"},
+		{"GitHub Actions workflow", workflowReport(t, "report.yml"), "github-actions"},
+		{"GitHub Actions workflow without jobs", mustAnalyze(t, []byte("on: push\n"), pipewise.Options{Platform: pipewise.PlatformGitHubActions}), "github-actions"},
+		{"empty file", mustAnalyze(t, nil, pipewise.Options{}), "gitlab"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var buf bytes.Buffer
-			if err := JSON(&buf, "ci.yml", tt.o); err != nil {
+			if err := JSON(&buf, tt.r); err != nil {
 				t.Fatal(err)
 			}
 			want := "{\n  \"schema\": 1,\n  \"platform\": \"" + tt.want + "\",\n"
@@ -152,7 +172,7 @@ func TestJSONPlatform(t *testing.T) {
 
 func TestEmptyListsAreArrays(t *testing.T) {
 	var buf bytes.Buffer
-	if err := JSON(&buf, "ci.yml", &rules.Outcome{}); err != nil {
+	if err := JSON(&buf, mustAnalyze(t, nil, pipewise.Options{File: "ci.yml"})); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(buf.String(), `"findings": []`) || !strings.Contains(buf.String(), `"jobs": []`) {
@@ -161,23 +181,17 @@ func TestEmptyListsAreArrays(t *testing.T) {
 }
 
 func TestSummaryLine(t *testing.T) {
-	f := func(s ...rules.Severity) []rules.Finding {
-		var out []rules.Finding
-		for _, sev := range s {
-			out = append(out, rules.Finding{Severity: sev})
-		}
-		return out
-	}
 	tests := []struct {
-		findings []rules.Finding
-		want     string
+		summary pipewise.Summary
+		want    string
 	}{
-		{nil, "ci.yml: no findings.\n"},
-		{f(rules.Error), "ci.yml: 1 finding: 1 error, 0 warnings, 0 info.\n"},
-		{f(rules.Warning, rules.Warning, rules.Info), "ci.yml: 3 findings: 0 errors, 2 warnings, 1 info.\n"},
+		{pipewise.Summary{}, "ci.yml: no findings.\n"},
+		{pipewise.Summary{Error: 1}, "ci.yml: 1 finding: 1 error, 0 warnings, 0 info.\n"},
+		{pipewise.Summary{Info: 1}, "ci.yml: 1 finding: 0 errors, 0 warnings, 1 info.\n"},
+		{pipewise.Summary{Warning: 2, Info: 1}, "ci.yml: 3 findings: 0 errors, 2 warnings, 1 info.\n"},
 	}
 	for _, tt := range tests {
-		if got := summaryLine("ci.yml", tt.findings); got != tt.want {
+		if got := summaryLine("ci.yml", tt.summary); got != tt.want {
 			t.Errorf("summaryLine = %q, want %q", got, tt.want)
 		}
 	}
@@ -201,17 +215,17 @@ type failingWriter struct{}
 func (failingWriter) Write([]byte) (int, error) { return 0, os.ErrClosed }
 
 func TestWriteErrors(t *testing.T) {
-	o := &rules.Outcome{}
-	if err := Text(failingWriter{}, "ci.yml", o); err == nil {
+	r := mustAnalyze(t, nil, pipewise.Options{File: "ci.yml"})
+	if err := Text(failingWriter{}, r); err == nil {
 		t.Error("Text: want the writer's error")
 	}
-	if err := JSON(failingWriter{}, "ci.yml", o); err == nil {
+	if err := JSON(failingWriter{}, r); err == nil {
 		t.Error("JSON: want the writer's error")
 	}
 }
 
 // workflowOutcome analyses a workflow of the GitHub Actions fixture
-// repository.
+// repository, for the explanations of its jobs.
 func workflowOutcome(t *testing.T, name string) *rules.Outcome {
 	t.Helper()
 	root := filepath.Join("..", "..", "testdata", "actions")
@@ -222,16 +236,27 @@ func workflowOutcome(t *testing.T, name string) *rules.Outcome {
 	return rules.AnalyzeWorkflow(data, actions.DirReader(root), eval.Options{DefaultBranch: "main"})
 }
 
+// workflowReport analyses a workflow of the GitHub Actions fixture
+// repository, reported as its path from the repository root.
+func workflowReport(t *testing.T, name string) pipewise.Report {
+	t.Helper()
+	root := filepath.Join("..", "..", "testdata", "actions")
+	data, err := os.ReadFile(filepath.Join(root, ".github", "workflows", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return mustAnalyze(t, data, pipewise.Options{File: ".github/workflows/" + name, ReadFile: actions.DirReader(root)})
+}
+
 // TestWorkflowGolden pins the report of a GitHub Actions workflow whose
 // findings are in the analysed file and in a reusable workflow it calls.
 func TestWorkflowGolden(t *testing.T) {
-	const file = ".github/workflows/report.yml"
-	o := workflowOutcome(t, "report.yml")
+	r := workflowReport(t, "report.yml")
 	var text, js bytes.Buffer
-	if err := Text(&text, file, o); err != nil {
+	if err := Text(&text, r); err != nil {
 		t.Fatal(err)
 	}
-	if err := JSON(&js, file, o); err != nil {
+	if err := JSON(&js, r); err != nil {
 		t.Fatal(err)
 	}
 	if !json.Valid(js.Bytes()) {
@@ -246,7 +271,7 @@ func TestWorkflowGolden(t *testing.T) {
 // otherwise.
 func TestJSONFileContract(t *testing.T) {
 	var buf bytes.Buffer
-	if err := JSON(&buf, "ci.yml", workflowOutcome(t, "report.yml")); err != nil {
+	if err := JSON(&buf, workflowReport(t, "report.yml")); err != nil {
 		t.Fatal(err)
 	}
 	var r struct {

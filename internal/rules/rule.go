@@ -70,6 +70,12 @@ func All() []Rule {
 	return []Rule{redundantJob{}, noRules{}, missingInterruptible{}, floatingImage{}, artifactsNoExpiry{}, noCache{}, e2eEverywhere{}, versionBakedAtBuild{}, stagesWithoutNeeds{}}
 }
 
+// ReportSchema is the version of the shape of the JSON reports (lint and
+// explain), published in schema/lint.json and schema/explain.json. Shape 1
+// is frozen: it changes only with a major version of pipewise. The public
+// package and internal/report both take it from here.
+const ReportSchema = 1
+
 // Platform is what the analysed file was read as.
 type Platform int
 
@@ -102,7 +108,8 @@ type Outcome struct {
 
 // Analyze parses a configuration, evaluates it and runs every rule. Problems
 // met while reading or evaluating it come back as findings too, under their
-// own ids. Findings are sorted by line, then rule id, then job.
+// own ids. Findings are sorted by file (the analysed file first), then line,
+// rule id and job.
 func Analyze(data []byte, opts eval.Options) *Outcome {
 	p := config.Parse(data)
 	res := eval.Evaluate(p, opts)

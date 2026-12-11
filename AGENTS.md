@@ -40,13 +40,18 @@ reported, and the analysis goes on with the rest.
 ## Layout
 
 ```
-cmd/pipewise/       CLI (cobra): lint, explain, fetch, version
+pipewise.go         the public Go package (package pipewise): Analyze, Options,
+                    Report; example_test.go holds its Go doc examples,
+                    external_test.go builds testdata/external as a program of
+                    its own module
+cmd/pipewise/       CLI (cobra): lint, explain, fetch, version; lint goes
+                    through the public package
 internal/config/    YAML → typed model; extends, anchors, !reference
 internal/actions/   GitHub Actions workflow → its own model; local reusable workflows
 internal/eval/      rules evaluator: events, if: expressions, verdicts; for
                     GitHub Actions too (on:, if:, needs:), on internal/actions
 internal/rules/     one rule per file; rule.go holds Rule, Finding, All() and Analyze
-internal/report/    text and JSON output
+internal/report/    text and JSON output, from pipewise.Report for lint
 internal/fix/       lint --fix: safe fixes as a unified diff
 internal/gitlab/    minimal API client for fetch (merged YAML, --fix settings)
 tools/formula/      Homebrew formula of a release, for the release workflow
@@ -62,10 +67,18 @@ pull request.
 
 ## Public interface
 
-The JSON reports (`lint --format json`, `explain --format json`) and the rule
-ids are what other tools build on. Rule ids are stable and kebab-case. None of
+The JSON reports (`lint --format json`, `explain --format json`), the rule
+ids and the Go package at the root of the module (`github.com/damienaulombard/pipewise`)
+are what other tools build on. Rule ids are stable and kebab-case. None of
 them changes without a major version; until v1.0, a change is called out in
 the changelog of the release (see Releasing).
+
+The Go package is a facade: `Analyze`, its `Options` and the `Report` it
+returns, field for field the `lint --format json` report. Every exported
+identifier of it is part of the public interface and has a doc comment; it
+names no type of `internal/` (`TestNoInternalTypes`), so the engine under
+`internal/` can still change freely. `cmd/pipewise lint` prints the `Report`
+of `Analyze`: the CLI and the library cannot drift apart.
 
 The shape of the reports is published in `schema/lint.json` and
 `schema/explain.json` (`"schema": 1`). `internal/report/schema_test.go`
