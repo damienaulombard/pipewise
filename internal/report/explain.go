@@ -9,6 +9,7 @@ import (
 	"unicode"
 
 	"github.com/damienaulombard/pipewise/internal/eval"
+	"github.com/damienaulombard/pipewise/internal/rules"
 )
 
 // ExplainText writes, for a person, what decides whether jr's job runs on
@@ -102,13 +103,15 @@ func phrase(file string, v eval.Verdict, why eval.Reason) string {
 	return s
 }
 
-// The JSON explanation. Field names are part of pipewise's public interface.
+// The JSON explanation, described by schema/explain.json. Field names are
+// part of pipewise's public interface.
 type jsonExplanation struct {
-	Schema int         `json:"schema"`
-	File   string      `json:"file"`
-	Job    string      `json:"job"`
-	Line   int         `json:"line"`
-	Events []jsonEvent `json:"events"`
+	Schema   int         `json:"schema"`
+	Platform string      `json:"platform"`
+	File     string      `json:"file"`
+	Job      string      `json:"job"`
+	Line     int         `json:"line"`
+	Events   []jsonEvent `json:"events"`
 }
 
 type jsonEvent struct {
@@ -135,7 +138,7 @@ var eventKeys = [3]string{"merge_request", "default_branch", "tag"}
 
 // ExplainJSON writes the same for a tool.
 func ExplainJSON(w io.Writer, file string, jr eval.JobResult) error {
-	r := jsonExplanation{Schema: Schema, File: file, Job: jr.Job.Name, Line: jr.Job.Line}
+	r := jsonExplanation{Schema: Schema, Platform: rules.GitLab.String(), File: file, Job: jr.Job.Name, Line: jr.Job.Line}
 	for _, ev := range eval.Events {
 		why := jr.Reasons[ev]
 		unknowns := why.Unknowns
@@ -226,11 +229,12 @@ func workflowPhrase(file string, why eval.ActionsReason) string {
 // The JSON explanation of a GitHub Actions job: the same as for GitLab, but
 // for decided_by. Field names are part of pipewise's public interface.
 type jsonWorkflowExplanation struct {
-	Schema int                 `json:"schema"`
-	File   string              `json:"file"`
-	Job    string              `json:"job"`
-	Line   int                 `json:"line"`
-	Events []jsonWorkflowEvent `json:"events"`
+	Schema   int                 `json:"schema"`
+	Platform string              `json:"platform"`
+	File     string              `json:"file"`
+	Job      string              `json:"job"`
+	Line     int                 `json:"line"`
+	Events   []jsonWorkflowEvent `json:"events"`
 }
 
 type jsonWorkflowEvent struct {
@@ -281,7 +285,7 @@ func ExplainWorkflowJSON(w io.Writer, file string, jr eval.ActionsJobResult) err
 		}
 		return f
 	}
-	r := jsonWorkflowExplanation{Schema: Schema, File: top, Job: jr.Name, Line: jr.Job.Line}
+	r := jsonWorkflowExplanation{Schema: Schema, Platform: rules.GitHubActions.String(), File: top, Job: jr.Name, Line: jr.Job.Line}
 	for _, ev := range eval.Events {
 		why := jr.Reasons[ev]
 		by := jsonWorkflowReason{

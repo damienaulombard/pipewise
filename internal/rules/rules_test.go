@@ -254,3 +254,28 @@ func TestRedundantCondition(t *testing.T) {
 		}
 	}
 }
+
+// TestOutcomePlatform pins the platform each analysis reports, and its name
+// in the JSON reports.
+func TestOutcomePlatform(t *testing.T) {
+	opts := eval.Options{DefaultBranch: "main"}
+	tests := []struct {
+		name string
+		o    *Outcome
+		want Platform
+		id   string
+	}{
+		{"GitLab CI configuration", Analyze([]byte("test:\n  script: [make]\n"), opts), GitLab, "gitlab"},
+		{"invalid GitLab CI configuration", Analyze([]byte("[\n"), opts), GitLab, "gitlab"},
+		{"GitHub Actions workflow", AnalyzeWorkflow([]byte("on: push\njobs:\n  a:\n    runs-on: x\n"), nil, opts), GitHubActions, "github-actions"},
+		{"GitHub Actions workflow without jobs", AnalyzeWorkflow([]byte("on: push\n"), nil, opts), GitHubActions, "github-actions"},
+		{"zero outcome", &Outcome{}, GitLab, "gitlab"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.o.Platform != tt.want || tt.o.Platform.String() != tt.id {
+				t.Errorf("platform = %v (%s), want %v (%s)", int(tt.o.Platform), tt.o.Platform, int(tt.want), tt.id)
+			}
+		})
+	}
+}

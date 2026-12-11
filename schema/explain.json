@@ -1,0 +1,202 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "pipewise explain report",
+  "description": "The output of `pipewise explain --format json`, schema 1. This shape is frozen: it changes only with a major version of pipewise. decided_by has one shape per platform. Strings that have no value are empty (\"\"), not omitted, except `file` in a GitHub Actions trigger or if entry, which is omitted when it is the explanation's file.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "platform", "file", "job", "line", "events"],
+  "properties": {
+    "schema": {
+      "description": "Version of this shape. Always 1; it changes only with a major version of pipewise.",
+      "const": 1
+    },
+    "platform": {
+      "description": "What the analysed file was read as. It says which shape decided_by has.",
+      "enum": ["gitlab", "github-actions"]
+    },
+    "file": {
+      "description": "The file the job is written in: the analysed file, or for a job of a GitHub Actions reusable workflow, that workflow from the repository root.",
+      "type": "string"
+    },
+    "job": {
+      "description": "The job name, as asked. A job of a GitHub Actions reusable workflow is named after the job calling it, as in build/compile.",
+      "type": "string"
+    },
+    "line": {
+      "description": "The 1-based line of the job in file, or 0 when it is not known.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "events": {
+      "description": "The three simulated events, always in this order: merge_request, default_branch, tag.",
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "prefixItems": [
+        { "properties": { "event": { "const": "merge_request" } } },
+        { "properties": { "event": { "const": "default_branch" } } },
+        { "properties": { "event": { "const": "tag" } } }
+      ],
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["event", "verdict", "decided_by"],
+        "properties": {
+          "event": { "enum": ["merge_request", "default_branch", "tag"] },
+          "verdict": {
+            "description": "runs, skipped, manual (the job waits for someone to start it), or maybe (the configuration alone cannot decide).",
+            "enum": ["runs", "skipped", "manual", "maybe"]
+          },
+          "decided_by": {
+            "description": "What decided the verdict: #/$defs/gitlabReason when platform is gitlab, #/$defs/actionsReason when it is github-actions.",
+            "type": "object"
+          }
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": { "required": ["platform"], "properties": { "platform": { "const": "gitlab" } } },
+      "then": { "properties": { "events": { "items": { "properties": { "decided_by": { "$ref": "#/$defs/gitlabReason" } } } } } }
+    },
+    {
+      "if": { "required": ["platform"], "properties": { "platform": { "const": "github-actions" } } },
+      "then": { "properties": { "events": { "items": { "properties": { "decided_by": { "$ref": "#/$defs/actionsReason" } } } } } }
+    }
+  ],
+  "$defs": {
+    "gitlabReason": {
+      "description": "The part of a GitLab CI configuration that decided the verdict.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["workflow", "source", "index", "line", "from", "except_line", "except_from", "clause", "certain", "unknowns"],
+      "properties": {
+        "workflow": {
+          "description": "true when workflow: rules decided, before the job's own configuration: the pipeline is not created, or may not be.",
+          "type": "boolean"
+        },
+        "source": {
+          "description": "rule: a rules: entry; no-rule: no rules: entry matched; only-except: the job's only:/except:; default: GitLab's default when the job has neither.",
+          "enum": ["rule", "no-rule", "only-except", "default"]
+        },
+        "index": {
+          "description": "The 1-based position of the rules: entry when source is rule, 0 otherwise.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "line": {
+          "description": "The 1-based line the deciding clause is written on, or 0 when it is not written in the file (GitLab's default, no rule matched).",
+          "type": "integer",
+          "minimum": 0
+        },
+        "from": {
+          "description": "The template the clause was inherited from (through extends or !reference), or \"\" when it is written under the job.",
+          "type": "string"
+        },
+        "except_line": {
+          "description": "The line of the except: next to only:, or 0 when there is none.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "except_from": {
+          "description": "The template except: was inherited from, or \"\".",
+          "type": "string"
+        },
+        "clause": {
+          "description": "The deciding clause as pipewise read it, or \"\" when nothing was matched.",
+          "type": "string"
+        },
+        "certain": {
+          "description": "false when the clause may or may not apply: what it depends on is in unknowns.",
+          "type": "boolean"
+        },
+        "unknowns": {
+          "description": "What the verdict depends on that pipewise cannot know. Empty when nothing.",
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "actionsReason": {
+      "description": "What decided the verdict of a GitHub Actions job: the workflow's on:, the if: of the job and of the jobs calling it, and the jobs it needs.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["trigger", "if", "needs", "certain", "unknowns"],
+      "properties": {
+        "trigger": {
+          "description": "The event of on: matching the simulated event.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["event", "line", "filter", "pattern"],
+          "properties": {
+            "file": {
+              "description": "The workflow on: is written in, when it is not the explanation's file (the caller's, for a job of a reusable workflow). Omitted otherwise.",
+              "type": "string",
+              "minLength": 1
+            },
+            "event": {
+              "description": "The GitHub event: pull_request for the merge request, push for the default branch and the tag.",
+              "enum": ["pull_request", "push"]
+            },
+            "line": {
+              "description": "The 1-based line of that event under on:, or 0 when on: does not have it: the workflow does not start.",
+              "type": "integer",
+              "minimum": 0
+            },
+            "filter": {
+              "description": "The filter that decided, or \"\" when none did.",
+              "enum": ["", "branches", "branches-ignore", "tags", "tags-ignore", "paths", "types"]
+            },
+            "pattern": {
+              "description": "The pattern of filter that decided, or \"\" when none did.",
+              "type": "string"
+            }
+          }
+        },
+        "if": {
+          "description": "The if: of the jobs calling the job, outermost first, then the job's own. Empty when there is none.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["job", "line", "expr", "result"],
+            "properties": {
+              "file": {
+                "description": "The workflow this if: is written in, when it is not the explanation's file. Omitted otherwise.",
+                "type": "string",
+                "minLength": 1
+              },
+              "job": { "description": "The job whose if: this is.", "type": "string" },
+              "line": { "description": "The 1-based line of the if:.", "type": "integer", "minimum": 0 },
+              "expr": { "description": "The expression as written.", "type": "string" },
+              "result": { "enum": ["true", "false", "unknown"] }
+            }
+          }
+        },
+        "needs": {
+          "description": "The jobs the job needs, with their verdict on the event. Empty when there is none.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["job", "verdict"],
+            "properties": {
+              "job": { "type": "string" },
+              "verdict": { "enum": ["runs", "skipped", "manual", "maybe"] }
+            }
+          }
+        },
+        "certain": {
+          "description": "false when the verdict depends on something in unknowns.",
+          "type": "boolean"
+        },
+        "unknowns": {
+          "description": "What the verdict depends on that pipewise cannot know. Empty when nothing.",
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    }
+  }
+}

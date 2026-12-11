@@ -213,11 +213,44 @@ it could not read, or a call past the limit of 256 jobs evaluated) for GitHub
 Actions.
 
 Rule ids are stable: they are part of pipewise's interface, like the JSON
-report.
+report (see [JSON output](#json-output)).
 
 pipewise only reports what it can prove from the configuration. What depends
 on things it cannot see (changed files, project variables, the name of a tag)
 is "maybe", and never counts towards `redundant-job` or `e2e-everywhere`.
+
+## JSON output
+
+`lint --format json` and `explain --format json` are meant for tools. Their
+shape is published as JSON Schemas (draft 2020-12) in the repository:
+[`schema/lint.json`](schema/lint.json) and
+[`schema/explain.json`](schema/explain.json), with a description of each
+field. Both reports start with the same two fields:
+
+- `"schema": 1`, the version of the shape;
+- `"platform"`, what the file was read as: `"gitlab"` or `"github-actions"`.
+  In `explain`, it says which shape `decided_by` has: the GitLab `rules:`
+  entry, `only:`/`except:` or default that decided, or the GitHub Actions
+  `trigger`, `if` and `needs`.
+
+Two conventions hold everywhere:
+
+- `"line": 0` means there is no line to point to: a finding about a file that
+  cannot be read at all, or a clause that is not written in the file (GitLab's
+  default, no rule matched, an event missing from `on:`).
+- A string with no value is `""`, not omitted (`"suggestion": ""` when there
+  is no fix, `"from": ""`, `"filter": ""`, `"pattern": ""`), and a list with no
+  item is `[]`. Only `job` and `file` are omitted when they do not apply: a
+  finding not about one job, and a finding, job, trigger or `if` entry written
+  in the analysed file.
+
+**Compatibility:** the JSON shape (`schema` 1) and the rule ids change only
+with a major version of pipewise, and `schema` changes with the shape. The
+one exception: a minor version can add a rule, and so add its id to the
+`rule` enum of `schema/lint.json`; it never renames or removes one. A tool
+that validates the report strictly against an older schema must take the
+schema of the newer version, or accept rule ids it does not know. Nothing
+else in the shape or the ids changes without a major version.
 
 ## Why these rules
 
@@ -252,8 +285,7 @@ time for changes.
 No dates: each step ships when it is ready. The issues of each step are on the
 [milestones page](https://github.com/damienaulombard/pipewise/milestones).
 
-- **v1.0 — GitHub Actions**: the same analysis for GitHub Actions workflows,
-  and a frozen JSON report and rule ids.
+- **v1.0 — GitHub Actions**: the same analysis for GitHub Actions workflows.
 
 Ideas and use cases are welcome in the
 [issues](https://github.com/damienaulombard/pipewise/issues).

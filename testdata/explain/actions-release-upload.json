@@ -1,5 +1,6 @@
 {
   "schema": 1,
+  "platform": "github-actions",
   "file": ".github/workflows/publish.yml",
   "job": "release/upload",
   "line": 8,

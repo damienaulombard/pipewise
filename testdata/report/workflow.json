@@ -1,5 +1,6 @@
 {
   "schema": 1,
+  "platform": "github-actions",
   "file": ".github/workflows/report.yml",
   "findings": [
     {

@@ -90,8 +90,8 @@ func TestJSONContract(t *testing.T) {
 	if err := json.Unmarshal(buf.Bytes(), &r); err != nil {
 		t.Fatal(err)
 	}
-	if r["schema"] != float64(1) || r["file"] != "ci.yml" {
-		t.Errorf("schema/file = %v / %v", r["schema"], r["file"])
+	if r["schema"] != float64(1) || r["platform"] != "gitlab" || r["file"] != "ci.yml" {
+		t.Errorf("schema/platform/file = %v / %v / %v", r["schema"], r["platform"], r["file"])
 	}
 	keys := func(m any) string {
 		var ks []string
@@ -101,7 +101,7 @@ func TestJSONContract(t *testing.T) {
 		sort.Strings(ks)
 		return strings.Join(ks, ",")
 	}
-	if got := keys(r); got != "file,findings,jobs,schema,summary" {
+	if got := keys(r); got != "file,findings,jobs,platform,schema,summary" {
 		t.Errorf("top-level keys = %s", got)
 	}
 	f := r["findings"].([]any)[0]
@@ -120,6 +120,33 @@ func TestJSONContract(t *testing.T) {
 	}
 	if strings.Contains(buf.String(), "\\u003c") || !strings.Contains(buf.String(), "<digest>") {
 		t.Error("placeholders such as <digest> are escaped")
+	}
+}
+
+// TestJSONPlatform pins the platform of the report, always present, right
+// after schema: a consumer reads it before the rest.
+func TestJSONPlatform(t *testing.T) {
+	tests := []struct {
+		name string
+		o    *rules.Outcome
+		want string
+	}{
+		{"GitLab CI configuration", outcome(t, "clean.gitlab-ci.yml"), "gitlab"},
+		{"GitHub Actions workflow", workflowOutcome(t, "report.yml"), "github-actions"},
+		{"GitHub Actions workflow without jobs", rules.AnalyzeWorkflow([]byte("on: push\n"), nil, eval.Options{DefaultBranch: "main"}), "github-actions"},
+		{"empty outcome", &rules.Outcome{}, "gitlab"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			if err := JSON(&buf, "ci.yml", tt.o); err != nil {
+				t.Fatal(err)
+			}
+			want := "{\n  \"schema\": 1,\n  \"platform\": \"" + tt.want + "\",\n"
+			if !strings.HasPrefix(buf.String(), want) {
+				t.Errorf("the report does not start with %q:\n%s", want, buf.String())
+			}
+		})
 	}
 }
 

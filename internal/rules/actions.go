@@ -24,7 +24,7 @@ func AnalyzeWorkflow(data []byte, read actions.ReadFunc, opts eval.Options) *Out
 	}
 	out = append(out, redundantJob{}.checkWorkflow(res.Jobs, opts.DefaultBranch)...)
 	sortFindings(out)
-	return &Outcome{Findings: out, ActionsJobs: res.Jobs}
+	return &Outcome{Platform: GitHubActions, Findings: out, ActionsJobs: res.Jobs}
 }
 
 func workflowProblem(pb config.Problem, file string) Finding {

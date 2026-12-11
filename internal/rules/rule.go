@@ -70,9 +70,29 @@ func All() []Rule {
 	return []Rule{redundantJob{}, noRules{}, missingInterruptible{}, floatingImage{}, artifactsNoExpiry{}, noCache{}, e2eEverywhere{}, versionBakedAtBuild{}, stagesWithoutNeeds{}}
 }
 
+// Platform is what the analysed file was read as.
+type Platform int
+
+// Platforms. The zero value is GitLab.
+const (
+	GitLab Platform = iota
+	GitHubActions
+)
+
+// String returns the platform as the JSON reports name it: part of
+// pipewise's public interface.
+func (p Platform) String() string {
+	if p == GitHubActions {
+		return "github-actions"
+	}
+	return "gitlab"
+}
+
 // Outcome is what Analyze or AnalyzeWorkflow found: the findings, and every
 // job's verdicts.
 type Outcome struct {
+	// Platform is GitLab for Analyze, GitHubActions for AnalyzeWorkflow.
+	Platform Platform
 	Findings []Finding
 	// Jobs are the jobs of a GitLab CI configuration, ActionsJobs those of
 	// a GitHub Actions workflow.
@@ -96,7 +116,7 @@ func Analyze(data []byte, opts eval.Options) *Outcome {
 		out = append(out, r.Check(a)...)
 	}
 	sortFindings(out)
-	return &Outcome{Findings: out, Jobs: res.Jobs}
+	return &Outcome{Platform: GitLab, Findings: out, Jobs: res.Jobs}
 }
 
 // sortFindings sorts findings by file, the analysed file first, then line,

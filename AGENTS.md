@@ -50,12 +50,15 @@ internal/report/    text and JSON output
 internal/fix/       lint --fix: safe fixes as a unified diff
 internal/gitlab/    minimal API client for fetch (merged YAML, --fix settings)
 tools/formula/      Homebrew formula of a release, for the release workflow
+schema/             JSON Schemas of the lint and explain JSON reports
 testdata/           fixtures and golden files
 ```
 
 Dependencies: `go.yaml.in/yaml/v3` (the maintained fork of the archived
-`gopkg.in/yaml.v3`) and `github.com/spf13/cobra`. Add another only with a
-reason stated in the pull request.
+`gopkg.in/yaml.v3`) and `github.com/spf13/cobra`; in tests only,
+`github.com/santhosh-tekuri/jsonschema/v6`, which checks the golden reports
+against the published schemas. Add another only with a reason stated in the
+pull request.
 
 ## Public interface
 
@@ -64,6 +67,12 @@ ids are what other tools build on. Rule ids are stable and kebab-case. None of
 them changes without a major version; until v1.0, a change is called out in
 the changelog of the release (see Releasing).
 
+The shape of the reports is published in `schema/lint.json` and
+`schema/explain.json` (`"schema": 1`). `internal/report/schema_test.go`
+validates every golden report under `testdata/` against them, and checks
+that the `rule` enum of `schema/lint.json` holds exactly the ids pipewise
+emits: a change to the output updates the schema in the same pull request.
+
 ## Adding a rule
 
 1. A file in `internal/rules/` implementing `Rule`, registered in `All()`.
@@ -71,9 +80,10 @@ the changelog of the release (see Releasing).
    for what was found, one for the consequence, and a concrete YAML fix.
 3. Table-driven tests with a fixture per case, including the cases that must
    not be reported.
-4. The rule in the README table, and in `testdata/report/all-rules.*` when it
-   changes the report; out of the README Roadmap, where a planned rule is
-   listed (`internal/rules/readme_roadmap_test.go` checks it).
+4. The rule in the README table, in the `rule` enum of `schema/lint.json`,
+   and in `testdata/report/all-rules.*` when it changes the report; out of
+   the README Roadmap, where a planned rule is listed
+   (`internal/rules/readme_roadmap_test.go` checks it).
 
 ## Tests
 
