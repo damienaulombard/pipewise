@@ -75,6 +75,7 @@ func TestFixGolden(t *testing.T) {
 		{name: "artifacts"},
 		{name: "extends"},
 		{name: "anchor"},
+		{name: "default-alias"},
 		{name: "skipped", want: []skip{
 			{"artifacts-no-expiry", "merged",
 				`the artifacts of "merged" come from a merge key (<<:); fix the mapping it merges`},

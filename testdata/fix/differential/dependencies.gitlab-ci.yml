@@ -1,0 +1,23 @@
+.deps: &deps [build, test]
+
+.hidden:
+  dependencies: [lint]
+
+build:
+  script: [make]
+  artifacts:
+    paths: [bin/]
+
+test:
+  script: [make test]
+
+lint:
+  script: [make lint]
+
+package:
+  script: [make package]
+  dependencies: *deps
+
+publish:
+  extends: .hidden
+  script: [make publish]
