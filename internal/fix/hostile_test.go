@@ -112,11 +112,73 @@ func deepBlockMapping(n int) string {
 func syntheticFindings(jobs ...string) []rules.Finding {
 	var out []rules.Finding
 	for _, j := range jobs {
-		for _, rule := range []string{"missing-interruptible", "artifacts-no-expiry"} {
+		for _, rule := range []string{"missing-interruptible", "artifacts-no-expiry", "redundant-job"} {
 			out = append(out, rules.Finding{Rule: rule, Job: j, Line: 1})
 		}
 	}
 	return out
+}
+
+// metOptions state both preconditions of the redundant-job fix, so that it
+// goes on to read the YAML.
+var metOptions = fix.Options{MergedResultsPipelines: eval.True, ProtectedDefaultBranch: eval.True}
+
+// syntheticOutcome returns the findings of syntheticFindings and, for each
+// non-empty job name, a job that surely runs on the merge request and the
+// default branch, so that rules.RedundantCondition succeeds and the
+// redundant-job fix reads the YAML.
+func syntheticOutcome(jobs ...string) *rules.Outcome {
+	o := &rules.Outcome{Findings: syntheticFindings(jobs...)}
+	for _, j := range jobs {
+		if j == "" {
+			continue
+		}
+		jr := eval.JobResult{Job: &config.Job{Name: j}}
+		jr.Verdicts[eval.MergeRequest] = eval.Runs
+		jr.Verdicts[eval.DefaultBranch] = eval.Runs
+		o.Jobs = append(o.Jobs, jr)
+	}
+	return o
+}
+
+// onlyRule returns the findings of outcome for rule.
+func onlyRule(o *rules.Outcome, rule string) *rules.Outcome {
+	r := &rules.Outcome{Jobs: o.Jobs}
+	for _, f := range o.Findings {
+		if f.Rule == rule {
+			r.Findings = append(r.Findings, f)
+		}
+	}
+	return r
+}
+
+// checkFix reports, on t, a fix.Fix result that leaves a finding neither
+// fixed nor skipped, or skipped without a reason. With viaMerge every finding
+// must be skipped and the diff empty. Only the findings of rule are counted
+// when rule is not empty.
+func checkFix(t *testing.T, name, entry string, res fix.Result, findings []rules.Finding, rule string, viaMerge bool) {
+	t.Helper()
+	want, skipped := 0, 0
+	for _, f := range findings {
+		if rule == "" || f.Rule == rule {
+			want++
+		}
+	}
+	for _, s := range res.Skipped {
+		if s.Reason == "" {
+			t.Errorf("%s: %s skipped %+v without a reason", name, entry, s)
+		}
+		if rule == "" || s.Rule == rule {
+			skipped++
+		}
+	}
+	if viaMerge {
+		if skipped != want || res.Diff != "" {
+			t.Errorf("%s: %s skipped %d of %d findings, diff %q; want every one skipped and no diff", name, entry, skipped, want, res.Diff)
+		}
+	} else if skipped < want && res.Diff == "" {
+		t.Errorf("%s: %s neither fixed nor skipped every finding: %+v", name, entry, res.Skipped)
+	}
 }
 
 func TestHostileYAML(t *testing.T) {
@@ -152,22 +214,25 @@ func testHostileYAML(t *testing.T, tt yamlCase, opts eval.Options) {
 		}
 	})
 
+	// The redundant-job fix comes first, so that a hang or a stack overflow
+	// in it is attributed to it.
+	synthetic := syntheticOutcome("build", "missing", "")
+	redundant := onlyRule(synthetic, "redundant-job")
+	within(t, tt.name, "fix.Fix redundant-job", func() {
+		res := fix.Fix("ci.yml", data, redundant, metOptions)
+		checkFix(t, tt.name, "fix.Fix redundant-job", res, redundant.Findings, "", tt.viaMerge)
+	})
+
+	within(t, tt.name, "fix.Fix analyzed", func() {
+		o := rules.Analyze(data, opts)
+		res := fix.Fix("ci.yml", data, o, metOptions)
+		checkFix(t, tt.name, "fix.Fix analyzed", res, o.Findings, "redundant-job", false)
+	})
+
 	findings := syntheticFindings("build", "missing", "")
 	within(t, tt.name, "fix.Fix", func() {
 		res := fix.Fix("ci.yml", data, &rules.Outcome{Findings: findings}, fix.Options{})
-		if tt.viaMerge {
-			if len(res.Skipped) != len(findings) || res.Diff != "" {
-				t.Errorf("%s: fix.Fix skipped %d of %d findings, diff %q; want every one skipped and no diff",
-					tt.name, len(res.Skipped), len(findings), res.Diff)
-			}
-		} else if len(res.Skipped) < len(findings) && res.Diff == "" {
-			t.Errorf("%s: fix.Fix neither fixed nor skipped every finding: %+v", tt.name, res.Skipped)
-		}
-		for _, s := range res.Skipped {
-			if s.Reason == "" {
-				t.Errorf("%s: fix.Fix skipped %+v without a reason", tt.name, s)
-			}
-		}
+		checkFix(t, tt.name, "fix.Fix", res, findings, "", tt.viaMerge)
 	})
 }
 
@@ -182,15 +247,20 @@ func TestHostileDefaultArtifacts(t *testing.T) {
 		{"artifacts of default", "default:\n  <<: &s [*s]\n  image: x\n", "the default artifacts cannot be found: " + cycle},
 	}
 	findings := []rules.Finding{{Rule: "artifacts-no-expiry", Job: "", Line: 1}}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			within(t, tt.name, "fix.Fix", func() {
-				res := fix.Fix("ci.yml", []byte(tt.src), &rules.Outcome{Findings: findings}, fix.Options{})
-				if res.Diff != "" || len(res.Skipped) != 1 || res.Skipped[0].Reason != tt.want {
-					t.Errorf("fix.Fix = diff %q, skipped %+v; want no diff and one skip with reason %q", res.Diff, res.Skipped, tt.want)
-				}
+	for _, o := range []struct {
+		name string
+		opts fix.Options
+	}{{"default options", fix.Options{}}, {"met options", metOptions}} {
+		for _, tt := range tests {
+			t.Run(tt.name+"/"+o.name, func(t *testing.T) {
+				within(t, tt.name, "fix.Fix", func() {
+					res := fix.Fix("ci.yml", []byte(tt.src), &rules.Outcome{Findings: findings}, o.opts)
+					if res.Diff != "" || len(res.Skipped) != 1 || res.Skipped[0].Reason != tt.want {
+						t.Errorf("fix.Fix = diff %q, skipped %+v; want no diff and one skip with reason %q", res.Diff, res.Skipped, tt.want)
+					}
+				})
 			})
-		})
+		}
 	}
 }
 

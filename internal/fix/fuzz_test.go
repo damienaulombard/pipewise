@@ -9,6 +9,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/damienaulombard/pipewise/internal/eval"
 	"github.com/damienaulombard/pipewise/internal/fix"
 	"github.com/damienaulombard/pipewise/internal/rules"
 )
@@ -43,15 +44,47 @@ func FuzzFix(f *testing.F) {
 				jobs = append(jobs, m.Content[i].Value)
 			}
 		}
-		findings := syntheticFindings(jobs...)
-		res := fix.Fix("ci.yml", data, &rules.Outcome{Findings: findings}, fix.Options{})
-		if len(res.Skipped) < len(findings) && res.Diff == "" {
-			t.Fatalf("neither fixed nor skipped every finding of %d: %+v", len(findings), res.Skipped)
-		}
-		for _, s := range res.Skipped {
-			if s.Reason == "" {
-				t.Fatalf("skipped %+v without a reason", s)
+		synthetic := syntheticOutcome(jobs...)
+		opts := eval.Options{DefaultBranch: "main", SkipBranchPipelinesForMRs: eval.Unknown}
+		analyzed := rules.Analyze(data, opts)
+		for _, c := range []struct {
+			entry   string
+			outcome *rules.Outcome
+			opts    fix.Options
+		}{
+			{"synthetic findings", &rules.Outcome{Findings: synthetic.Findings}, fix.Options{}},
+			{"synthetic outcome", synthetic, metOptions},
+			{"analyzed outcome", analyzed, metOptions},
+		} {
+			res := fix.Fix("ci.yml", data, c.outcome, c.opts)
+			if len(res.Skipped) < len(c.outcome.Findings) && res.Diff == "" {
+				// An analyzed outcome has findings of rules fix ignores.
+				if c.entry != "analyzed outcome" || redundantUnaccounted(c.outcome, res) {
+					t.Fatalf("%s: neither fixed nor skipped every finding of %d: %+v", c.entry, len(c.outcome.Findings), res.Skipped)
+				}
+			}
+			for _, s := range res.Skipped {
+				if s.Reason == "" {
+					t.Fatalf("%s: skipped %+v without a reason", c.entry, s)
+				}
 			}
 		}
 	})
+}
+
+// redundantUnaccounted says whether a redundant-job finding of outcome is
+// neither fixed (no diff) nor skipped.
+func redundantUnaccounted(o *rules.Outcome, res fix.Result) bool {
+	want, skipped := 0, 0
+	for _, f := range o.Findings {
+		if f.Rule == "redundant-job" {
+			want++
+		}
+	}
+	for _, s := range res.Skipped {
+		if s.Rule == "redundant-job" {
+			skipped++
+		}
+	}
+	return skipped < want && res.Diff == ""
 }
