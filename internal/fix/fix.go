@@ -196,11 +196,8 @@ func appendNew(list []string, text ...string) []string {
 
 // scalar writes value as a YAML scalar, quoted only when it must be.
 func scalar(value string) string {
-	out, err := yaml.Marshal(value)
-	if err != nil {
-		// A string always marshals; keep the value as given otherwise.
-		return value
-	}
+	// A string always marshals, so the error is dropped.
+	out, _ := yaml.Marshal(value)
 	return strings.TrimSuffix(string(out), "\n")
 }
 

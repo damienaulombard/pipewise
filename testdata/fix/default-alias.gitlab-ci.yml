@@ -1,0 +1,8 @@
+.base: &base
+  artifacts:
+    paths: [out]
+
+default: *base
+
+build:
+  script: [make]

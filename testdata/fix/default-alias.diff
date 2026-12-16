@@ -1,0 +1,9 @@
+--- a/testdata/fix/default-alias.gitlab-ci.yml
++++ b/testdata/fix/default-alias.gitlab-ci.yml
+@@ -1,5 +1,6 @@
+ .base: &base
+   artifacts:
++    expire_in: 1 week
+     paths: [out]
+ 
+ default: *base
