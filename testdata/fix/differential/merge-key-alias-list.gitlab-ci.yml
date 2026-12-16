@@ -1,0 +1,18 @@
+.p: &p
+  image: x
+
+.q: &q
+  variables: {X: "1"}
+
+a: &a
+  script: [a]
+  interruptible: true
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  artifacts:
+    paths: [bin/]
+
+deploy:
+  <<: [*p, *q, *a]
+  when: manual
