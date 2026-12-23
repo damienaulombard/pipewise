@@ -333,8 +333,8 @@ func TestEvaluateWorkflowJobLimit(t *testing.T) {
 		if d := time.Since(start); d > 5*time.Second {
 			t.Errorf("took %v", d)
 		}
-		if len(res.Jobs) > maxWorkflowJobs || len(res.Problems) != 8 {
-			t.Fatalf("%d jobs, %d problems; want at most %d jobs and 8 problems", len(res.Jobs), len(res.Problems), maxWorkflowJobs)
+		if len(res.Jobs) > MaxWorkflowJobs || len(res.Problems) != 8 {
+			t.Fatalf("%d jobs, %d problems; want at most %d jobs and 8 problems", len(res.Jobs), len(res.Problems), MaxWorkflowJobs)
 		}
 		if msg := res.Problems[0].Message; !strings.Contains(msg, "its more than 1000000 jobs would bring") {
 			t.Errorf("message = %q", msg)
