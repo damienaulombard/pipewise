@@ -104,13 +104,11 @@ emits: a change to the output updates the schema in the same pull request.
 - Golden files (the reports, the `lint --fix` diffs, the Homebrew formula);
   regenerate with `go test ./internal/report ./internal/fix ./tools/formula
   -update` and review the diff.
-- Seven packages stay at **100 % statement coverage**, each enforced by its
-  own target in `make check` and in CI: `internal/eval` (`make cover-eval`,
-  every verdict depends on it), `internal/rules` (`make cover-rules`),
-  `internal/fix` (`make cover-fix`), `internal/actions` (`make cover-actions`),
-  `internal/report` (`make cover-report`), `internal/gitlab`
-  (`make cover-gitlab`) and the root package (`make cover-api`). An untested
-  branch fails the build instead of waiting for review.
+- The packages listed in `COVER_PKGS` in the `Makefile` stay at **100 %
+  statement coverage**, enforced by the single target `make cover-gate`, which
+  `make check` and the CI run. An untested branch fails the build instead of
+  waiting for review. To gate another package, add it to `COVER_PKGS` and
+  nowhere else: `coverage_gate_test.go` checks the `Makefile` and the CI.
 - An invalid configuration never panics: it becomes a finding and the
   analysis continues.
 
@@ -120,7 +118,7 @@ Go 1.26+ and golangci-lint v2.
 
 ```sh
 make fmt
-make check   # tidy check, lint, tests, 100 % coverage of the seven gated packages
+make check   # tidy check, lint, tests, 100 % coverage of the packages in COVER_PKGS
 ```
 
 ## Releasing

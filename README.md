@@ -351,7 +351,7 @@ code is organised and the conventions to follow are in [AGENTS.md](AGENTS.md).
 make build   # bin/pipewise
 make test
 make lint
-make check   # tidy check, lint, tests and the 100 % coverage of the seven gated packages, as the CI runs them
+make check   # tidy check, lint, tests and the 100 % coverage of the packages in COVER_PKGS, as the CI runs them
 ```
 
 The maintainer uses AI agents for triage and routine maintenance; issues,
