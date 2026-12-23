@@ -117,13 +117,13 @@ func githubEvent(ev Event) string {
 	return "push"
 }
 
-// maxWorkflowJobs bounds the jobs evaluated for one analysed workflow, its
+// MaxWorkflowJobs bounds the jobs evaluated for one analysed workflow, its
 // own and those of the reusable workflows it calls, each call counted
 // again. Calls nest ten levels deep, so expanding every one could give
 // billions of jobs; GitHub itself runs at most 256 jobs from a matrix and,
 // in practice, far fewer per workflow run. A call that would go past it is
 // not expanded and is reported.
-const maxWorkflowJobs = 256
+const MaxWorkflowJobs = 256
 
 // maxCounted is where counting the jobs a call would add stops: past it,
 // the count is maxCounted+1.
@@ -199,7 +199,7 @@ func (e *workflowEval) workflow(w *actions.Workflow, prefix, file string, gate [
 				Name: prefix + j.Name, File: file, Job: j, Verdicts: n.verdicts, Reasons: n.reasons,
 			})
 		case j.Uses.Workflow == nil:
-		case e.evaluated+e.size(j.Uses.Workflow) > maxWorkflowJobs:
+		case e.evaluated+e.size(j.Uses.Workflow) > MaxWorkflowJobs:
 			count := strconv.Itoa(e.size(j.Uses.Workflow))
 			if e.size(j.Uses.Workflow) > maxCounted {
 				count = "more than " + strconv.Itoa(maxCounted)
@@ -207,7 +207,7 @@ func (e *workflowEval) workflow(w *actions.Workflow, prefix, file string, gate [
 			e.res.Problems = append(e.res.Problems, WorkflowProblem{
 				Problem: config.Problem{Kind: actions.KindUnresolvedWorkflow, Job: prefix + j.Name, Line: j.Uses.Line,
 					Message: fmt.Sprintf("uses: %s: its %s jobs would bring the jobs of the analysed workflow past %d, "+
-						"the most pipewise evaluates; its jobs are not analysed", j.Uses.Ref, count, maxWorkflowJobs)},
+						"the most pipewise evaluates; its jobs are not analysed", j.Uses.Ref, count, MaxWorkflowJobs)},
 				File: file,
 			})
 		default:
