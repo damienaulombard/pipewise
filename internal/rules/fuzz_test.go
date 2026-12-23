@@ -67,10 +67,6 @@ func FuzzAnalyzeWorkflow(f *testing.F) {
 	})
 }
 
-// maxWorkflowJobs is the bound on the jobs evaluated for one workflow:
-// maxWorkflowJobs of internal/eval/actions_jobs.go, unexported there.
-const maxWorkflowJobs = 256
-
 // callTreeInput writes a call tree as one input of FuzzAnalyzeWorkflowCalls:
 // documents w0 to w<levels>, each calling the next from width jobs, the last
 // running width plain jobs. It follows callTree of
@@ -142,8 +138,8 @@ func FuzzAnalyzeWorkflowCalls(f *testing.F) {
 		if o == nil {
 			t.Fatal("AnalyzeWorkflow returned nil")
 		}
-		if len(o.ActionsJobs) > maxWorkflowJobs {
-			t.Fatalf("%d jobs evaluated, more than %d", len(o.ActionsJobs), maxWorkflowJobs)
+		if len(o.ActionsJobs) > eval.MaxWorkflowJobs {
+			t.Fatalf("%d jobs evaluated, more than %d", len(o.ActionsJobs), eval.MaxWorkflowJobs)
 		}
 		for _, name := range names {
 			if !fs.ValidPath(name) || strings.ContainsAny(name, `\:`) {
