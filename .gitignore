@@ -1,10 +1,4 @@
 /bin/
 coverage.out
-coverage-eval.out
-coverage-rules.out
-coverage-fix.out
-coverage-actions.out
-coverage-report.out
-coverage-gitlab.out
-coverage-api.out
+coverage-*.out
 /dist/

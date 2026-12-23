@@ -29,19 +29,7 @@ jobs:
           version: v2.15.0
       - name: Test
         run: make test
-      - name: internal/eval at 100 % coverage
-        run: make cover-eval
-      - name: internal/rules at 100 % coverage
-        run: make cover-rules
-      - name: internal/fix at 100 % coverage
-        run: make cover-fix
-      - name: internal/actions at 100 % coverage
-        run: make cover-actions
-      - name: internal/report at 100 % coverage
-        run: make cover-report
-      - name: internal/gitlab at 100 % coverage
-        run: make cover-gitlab
-      - name: root package at 100 % coverage
-        run: make cover-api
+      - name: gated packages at 100 % coverage
+        run: make cover-gate
       - name: Build
         run: make build
