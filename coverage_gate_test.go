@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"go.yaml.in/yaml/v3"
 )
 
 // gateTarget is the single Makefile target that runs the 100 % coverage gate.
@@ -20,9 +22,14 @@ var (
 	ruleLine = regexp.MustCompile(`^([A-Za-z0-9_.-]+)\s*:([^=].*|)$`)
 )
 
+// joinContinued joins the lines of a Makefile that end in a backslash.
+func joinContinued(makefile string) string {
+	return strings.ReplaceAll(makefile, "\\\n", " ")
+}
+
 // coverPkgs returns the packages listed in COVER_PKGS.
 func coverPkgs(makefile string) []string {
-	m := coverPkgsLine.FindStringSubmatch(makefile)
+	m := coverPkgsLine.FindStringSubmatch(joinContinued(makefile))
 	if m == nil {
 		return nil
 	}
@@ -40,7 +47,10 @@ type rule struct {
 func makeRules(makefile string) map[string]*rule {
 	rules := map[string]*rule{}
 	var cur *rule
-	for line := range strings.SplitSeq(makefile, "\n") {
+	for line := range strings.SplitSeq(joinContinued(makefile), "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue // a blank line does not end a recipe
+		}
 		if strings.HasPrefix(line, "\t") {
 			if cur != nil {
 				cur.recipe = append(cur.recipe, strings.TrimSpace(line))
@@ -52,7 +62,8 @@ func makeRules(makefile string) map[string]*rule {
 			cur = nil
 			continue
 		}
-		deps, inline, hasInline := strings.Cut(m[2], ";")
+		body, _, _ := strings.Cut(m[2], "#") // a trailing comment is not a prerequisite
+		deps, inline, hasInline := strings.Cut(body, ";")
 		cur = &rule{prereqs: strings.Fields(deps)}
 		if hasInline {
 			cur.recipe = append(cur.recipe, strings.TrimSpace(inline))
@@ -62,20 +73,31 @@ func makeRules(makefile string) map[string]*rule {
 	return rules
 }
 
-// ciRunsGate reports whether a step of the workflow runs `make` with the gate
-// target or with `check`.
+// ciRunsGate reports whether a step of a job of the workflow runs `make` with
+// the gate target or with `check`. The workflow is read as YAML: a commented
+// step does not count.
 func ciRunsGate(ci string) bool {
-	for line := range strings.SplitSeq(ci, "\n") {
-		_, cmd, ok := strings.Cut(line, "run:")
-		if !ok {
-			continue
-		}
-		fields := strings.Fields(cmd)
-		if len(fields) == 0 || fields[0] != "make" {
-			continue
-		}
-		if slices.Contains(fields[1:], gateTarget) || slices.Contains(fields[1:], "check") {
-			return true
+	var wf struct {
+		Jobs map[string]struct {
+			Steps []struct {
+				Run string `yaml:"run"`
+			} `yaml:"steps"`
+		} `yaml:"jobs"`
+	}
+	if yaml.Unmarshal([]byte(ci), &wf) != nil {
+		return false
+	}
+	for _, job := range wf.Jobs {
+		for _, step := range job.Steps {
+			for line := range strings.SplitSeq(step.Run, "\n") {
+				fields := strings.Fields(line)
+				if len(fields) == 0 || fields[0] != "make" {
+					continue
+				}
+				if slices.Contains(fields[1:], gateTarget) || slices.Contains(fields[1:], "check") {
+					return true
+				}
+			}
 		}
 	}
 	return false
@@ -122,7 +144,7 @@ func gateProblems(root, makefile, ci string) []string {
 			continue
 		}
 		for _, line := range r.recipe {
-			if strings.Contains(line, "go test -coverprofile") {
+			if strings.Contains(line, "go test") && strings.Contains(line, "-coverprofile") {
 				problems = append(problems, "Makefile: "+name+" runs go test -coverprofile itself: list the package in COVER_PKGS instead")
 			}
 		}
@@ -141,6 +163,7 @@ func TestCoverPkgs(t *testing.T) {
 		{"recursive assignment", "COVER_PKGS = ./a/\n", []string{"./a/"}},
 		{"missing", "A := x\n", nil},
 		{"empty", "COVER_PKGS :=\n", nil},
+		{"continued line", "COVER_PKGS := ./a/ \\\n  ./b/\n", []string{"./a/", "./b/"}},
 		{"not at the start of the line", "# COVER_PKGS := ./a/\n", nil},
 	}
 	for _, tt := range tests {
@@ -173,18 +196,21 @@ func TestMakeRules(t *testing.T) {
 }
 
 func TestCIRunsGate(t *testing.T) {
+	wrap := func(steps string) string { return "jobs:\n  t:\n    steps:\n" + steps }
 	tests := []struct {
 		name string
 		in   string
 		want bool
 	}{
-		{"gate step", "      - name: gate\n        run: make cover-gate\n", true},
-		{"check step", "        run: make check\n", true},
-		{"gate among targets", "        run: make test cover-gate\n", true},
-		{"no gate", "        run: make test\n      - run: make tidy-check\n", false},
-		{"not make", "        run: echo cover-gate\n", false},
-		{"empty run", "        run:\n", false},
-		{"no run", "      - uses: actions/checkout@v7\n", false},
+		{"gate step", wrap("      - name: gate\n        run: make cover-gate\n"), true},
+		{"check step", wrap("      - run: make check\n"), true},
+		{"gate among targets", wrap("      - run: make test cover-gate\n"), true},
+		{"block scalar", wrap("      - run: |\n          make cover-gate\n"), true},
+		{"no gate", wrap("      - run: make test\n      - run: make tidy-check\n"), false},
+		{"commented step", wrap("      # - run: make cover-gate\n      - run: make test\n"), false},
+		{"not make", wrap("      - run: echo cover-gate\n"), false},
+		{"no run", wrap("      - uses: actions/checkout@v7\n"), false},
+		{"invalid yaml", "jobs: [", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -208,7 +234,7 @@ func TestGateProblems(t *testing.T) {
 	}
 	const (
 		okMake = "COVER_PKGS := ./pkg/a/ .\ncheck: lint cover-gate\ncover-gate:\n\tgo test -coverprofile=c.out $(COVER_PKGS)\ncover-eval: ; $(MAKE) cover-gate COVER_PKGS=./pkg/a/\n"
-		okCI   = "        run: make cover-gate\n"
+		okCI   = "jobs:\n  t:\n    steps:\n      - run: make cover-gate\n"
 	)
 	tests := []struct {
 		name     string
@@ -221,8 +247,10 @@ func TestGateProblems(t *testing.T) {
 		{"nonexistent package", strings.Replace(okMake, "./pkg/a/", "./internal/nope/", 1), okCI, []string{"./internal/nope/"}},
 		{"package with tests only", strings.Replace(okMake, "./pkg/a/", "./pkg/tests_only/", 1), okCI, []string{"./pkg/tests_only/"}},
 		{"check without the gate", strings.Replace(okMake, "check: lint cover-gate", "check: lint", 1), okCI, []string{"prerequisites of check"}},
+		{"gate in a trailing comment", strings.Replace(okMake, "check: lint cover-gate", "check: lint # cover-gate", 1), okCI, []string{"prerequisites of check"}},
+		{"gate after a blank line", okMake + "cover-other:\n\techo x\n\n\tgo test -race -coverprofile=o.out ./x/\n", okCI, []string{"cover-other runs go test"}},
 		{"no check target", strings.Replace(okMake, "check: lint cover-gate\n", "", 1), okCI, []string{"prerequisites of check"}},
-		{"CI without the gate", okMake, "        run: make test\n", []string{"ci.yml"}},
+		{"CI without the gate", okMake, "jobs:\n  t:\n    steps:\n      - run: make test\n", []string{"ci.yml"}},
 		{"gate outside the variable", okMake + "cover-other:\n\tgo test -coverprofile=o.out ./x/\n", okCI, []string{"cover-other runs go test -coverprofile"}},
 	}
 	for _, tt := range tests {
