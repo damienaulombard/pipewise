@@ -342,7 +342,8 @@ Ideas and use cases are welcome in the
 
 ## Develop
 
-Requires Go 1.26+ and [golangci-lint](https://golangci-lint.run) v2.
+Requires Go 1.26+ and [golangci-lint](https://golangci-lint.run) v2. The first
+`make check` downloads the mutation testing tool and the newer Go it needs.
 
 To propose a change, start with [CONTRIBUTING.md](CONTRIBUTING.md). How the
 code is organised and the conventions to follow are in [AGENTS.md](AGENTS.md).
@@ -351,7 +352,7 @@ code is organised and the conventions to follow are in [AGENTS.md](AGENTS.md).
 make build   # bin/pipewise
 make test
 make lint
-make check   # tidy check, lint, tests and the 100 % coverage of the packages in COVER_PKGS, as the CI runs them
+make check   # tidy check, lint, tests, 100 % coverage of the packages in COVER_PKGS and mutation testing, as the CI runs them
 ```
 
 The maintainer uses AI agents for triage and routine maintenance; issues,

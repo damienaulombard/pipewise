@@ -11,8 +11,12 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// gateTarget is the single Makefile target that runs the 100 % coverage gate.
-const gateTarget = "cover-gate"
+// gateTarget is the single Makefile target that runs the 100 % coverage gate,
+// mutateTarget the one that runs mutation testing.
+const (
+	gateTarget   = "cover-gate"
+	mutateTarget = "mutate"
+)
 
 var (
 	// coverPkgsLine matches the declaration of COVER_PKGS in the Makefile.
@@ -73,10 +77,10 @@ func makeRules(makefile string) map[string]*rule {
 	return rules
 }
 
-// ciRunsGate reports whether a step of a job of the workflow runs `make` with
-// the gate target or with `check`. The workflow is read as YAML: a commented
+// ciRuns reports whether a step of a job of the workflow runs `make` with the
+// target or with `check`. The workflow is read as YAML: a commented
 // step does not count.
-func ciRunsGate(ci string) bool {
+func ciRuns(ci, target string) bool {
 	var wf struct {
 		Jobs map[string]struct {
 			Steps []struct {
@@ -94,7 +98,7 @@ func ciRunsGate(ci string) bool {
 				if len(fields) == 0 || fields[0] != "make" {
 					continue
 				}
-				if slices.Contains(fields[1:], gateTarget) || slices.Contains(fields[1:], "check") {
+				if slices.Contains(fields[1:], target) || slices.Contains(fields[1:], "check") {
 					return true
 				}
 			}
@@ -118,7 +122,8 @@ func hasGoSource(dir string) bool {
 	return false
 }
 
-// gateProblems returns what is wrong with the coverage gate, each problem
+// gateProblems returns what is wrong with the coverage gate, and whether
+// `make check` or the CI no longer runs mutation testing, each problem
 // naming the file to fix. root is the repository root.
 func gateProblems(root, makefile, ci string) []string {
 	var problems []string
@@ -133,11 +138,13 @@ func gateProblems(root, makefile, ci string) []string {
 	}
 
 	rules := makeRules(makefile)
-	if check, ok := rules["check"]; !ok || !slices.Contains(check.prereqs, gateTarget) {
-		problems = append(problems, "Makefile: the prerequisites of check do not include "+gateTarget)
-	}
-	if !ciRunsGate(ci) {
-		problems = append(problems, ".github/workflows/ci.yml: no step runs make "+gateTarget+" (or make check)")
+	for _, target := range []string{gateTarget, mutateTarget} {
+		if check, ok := rules["check"]; !ok || !slices.Contains(check.prereqs, target) {
+			problems = append(problems, "Makefile: the prerequisites of check do not include "+target)
+		}
+		if !ciRuns(ci, target) {
+			problems = append(problems, ".github/workflows/ci.yml: no step runs make "+target+" (or make check)")
+		}
 	}
 	for name, r := range rules {
 		if name == gateTarget || !strings.HasPrefix(name, "cover-") {
@@ -195,7 +202,7 @@ func TestMakeRules(t *testing.T) {
 	}
 }
 
-func TestCIRunsGate(t *testing.T) {
+func TestCIRuns(t *testing.T) {
 	wrap := func(steps string) string { return "jobs:\n  t:\n    steps:\n" + steps }
 	tests := []struct {
 		name string
@@ -214,8 +221,8 @@ func TestCIRunsGate(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := ciRunsGate(tt.in); got != tt.want {
-				t.Fatalf("ciRunsGate = %v, want %v", got, tt.want)
+			if got := ciRuns(tt.in, gateTarget); got != tt.want {
+				t.Fatalf("ciRuns = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -233,8 +240,8 @@ func TestGateProblems(t *testing.T) {
 		}
 	}
 	const (
-		okMake = "COVER_PKGS := ./pkg/a/ .\ncheck: lint cover-gate\ncover-gate:\n\tgo test -coverprofile=c.out $(COVER_PKGS)\ncover-eval: ; $(MAKE) cover-gate COVER_PKGS=./pkg/a/\n"
-		okCI   = "jobs:\n  t:\n    steps:\n      - run: make cover-gate\n"
+		okMake = "COVER_PKGS := ./pkg/a/ .\ncheck: lint cover-gate mutate\ncover-gate:\n\tgo test -coverprofile=c.out $(COVER_PKGS)\ncover-eval: ; $(MAKE) cover-gate COVER_PKGS=./pkg/a/\n"
+		okCI   = "jobs:\n  t:\n    steps:\n      - run: make cover-gate\n      - run: make mutate\n"
 	)
 	tests := []struct {
 		name     string
@@ -247,10 +254,12 @@ func TestGateProblems(t *testing.T) {
 		{"nonexistent package", strings.Replace(okMake, "./pkg/a/", "./internal/nope/", 1), okCI, []string{"./internal/nope/"}},
 		{"package with tests only", strings.Replace(okMake, "./pkg/a/", "./pkg/tests_only/", 1), okCI, []string{"./pkg/tests_only/"}},
 		{"check without the gate", strings.Replace(okMake, "check: lint cover-gate", "check: lint", 1), okCI, []string{"prerequisites of check"}},
-		{"gate in a trailing comment", strings.Replace(okMake, "check: lint cover-gate", "check: lint # cover-gate", 1), okCI, []string{"prerequisites of check"}},
+		{"gate in a trailing comment", strings.Replace(okMake, "check: lint cover-gate", "check: lint # cover-gate", 1), okCI, []string{"include cover-gate", "include mutate"}},
 		{"gate after a blank line", okMake + "cover-other:\n\techo x\n\n\tgo test -race -coverprofile=o.out ./x/\n", okCI, []string{"cover-other runs go test"}},
-		{"no check target", strings.Replace(okMake, "check: lint cover-gate\n", "", 1), okCI, []string{"prerequisites of check"}},
-		{"CI without the gate", okMake, "jobs:\n  t:\n    steps:\n      - run: make test\n", []string{"ci.yml"}},
+		{"no check target", strings.Replace(okMake, "check: lint cover-gate mutate\n", "", 1), okCI, []string{"include cover-gate", "include mutate"}},
+		{"CI without the gate", okMake, "jobs:\n  t:\n    steps:\n      - run: make test\n      - run: make mutate\n", []string{"make cover-gate"}},
+		{"check without mutation testing", strings.Replace(okMake, "cover-gate mutate", "cover-gate", 1), okCI, []string{"check do not include mutate"}},
+		{"CI without mutation testing", okMake, strings.Replace(okCI, "      - run: make mutate\n", "", 1), []string{"runs make mutate"}},
 		{"gate outside the variable", okMake + "cover-other:\n\tgo test -coverprofile=o.out ./x/\n", okCI, []string{"cover-other runs go test -coverprofile"}},
 	}
 	for _, tt := range tests {
@@ -268,8 +277,8 @@ func TestGateProblems(t *testing.T) {
 	}
 }
 
-// TestCoverageGate fails when the list of packages held at 100 % coverage is
-// no longer enforced by `make check` and by the CI.
+// TestCoverageGate fails when the list of packages held at 100 % coverage, or
+// mutation testing, is no longer enforced by `make check` and by the CI.
 func TestCoverageGate(t *testing.T) {
 	makefile, err := os.ReadFile("Makefile")
 	if err != nil {
