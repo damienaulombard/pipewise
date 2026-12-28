@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.2](https://github.com/damienaulombard/pipewise/compare/v0.10.1...v0.10.2) (2026-12-28)
+
+
+### Bug Fixes
+
+* **eval:** never match an only/except ref with an empty project path ([#145](https://github.com/damienaulombard/pipewise/issues/145)) ([43678dc](https://github.com/damienaulombard/pipewise/commit/43678dcd7701be39505f6e43560128717b30b0b7)), refs [#143](https://github.com/damienaulombard/pipewise/issues/143)
+
 ## [0.10.1](https://github.com/damienaulombard/pipewise/compare/v0.10.0...v0.10.1) (2026-12-28)
 
 
