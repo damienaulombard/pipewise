@@ -1,7 +1,7 @@
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.version=$(VERSION)
 
-.PHONY: build test cover cover-gate cover-eval lint fmt tidy-check check dist
+.PHONY: build test cover cover-gate cover-eval mutate lint fmt tidy-check check dist
 
 build:
 	go build -ldflags "$(LDFLAGS)" -o bin/pipewise ./cmd/pipewise
@@ -40,6 +40,26 @@ cover-gate:
 # Only internal/eval, for the quick check of verify.test_full.
 cover-eval: ; $(MAKE) cover-gate COVER_PKGS=./internal/eval/
 
+# The packages under mutation testing, each with the number of mutants its
+# tests let survive today. One more fails the build, and so does one fewer:
+# lower the number then, or a later survivor would go unseen.
+MUTATE_BASELINE := ./internal/eval:20 ./internal/rules:15 ./internal/actions:4
+
+# gremlins needs a newer Go than go.mod asks for: GOTOOLCHAIN=auto downloads it.
+GREMLINS_VERSION := v0.10.2
+GREMLINS := GOTOOLCHAIN=auto go run github.com/go-gremlins/gremlins/cmd/gremlins@$(GREMLINS_VERSION)
+
+# Changes operators and conditions in the code (mutants), runs the tests on
+# each change, and fails when the surviving mutants do not match MUTATE_BASELINE.
+# The full output of gremlins is shown only when gremlins itself fails. It goes
+# to a new temporary directory, not here: a file that changes in the module
+# during the run makes gremlins test one mutant at a time, three times slower.
+mutate:
+	@out=$$(mktemp -d) || exit 1; \
+	$(GREMLINS) unleash $(foreach b,$(MUTATE_BASELINE),$(firstword $(subst :, ,$(b)))) \
+		--schemata --output "$$out/report.json" > "$$out/log" 2>&1 || { cat "$$out/log"; exit 1; }; \
+	go run ./tools/mutate -report "$$out/report.json" $(MUTATE_BASELINE)
+
 lint:
 	golangci-lint run
 
@@ -50,7 +70,7 @@ fmt:
 tidy-check:
 	go mod tidy -diff
 
-check: tidy-check lint test cover-gate
+check: tidy-check lint test cover-gate mutate
 
 PLATFORMS := linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64
 
