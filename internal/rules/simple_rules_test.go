@@ -222,3 +222,33 @@ c:
 	assertFindings(t, "default:\n  artifacts:\n    expire_in: 1 day\na:\n  script: [x]\n", "artifacts-no-expiry", nil)
 	assertFindings(t, "default:\n  artifacts:\n    paths: [out/]\na:\n  artifacts:\n    expire_in: 1 day\n", "artifacts-no-expiry", nil)
 }
+
+// The explanation says why a floating image is a problem, then how to pin it.
+func TestFloatingImageExplanation(t *testing.T) {
+	tests := []struct{ image, why, how string }{
+		{"node", "A floating image changes under the pipeline", "`docker buildx imagetools inspect node:<version>` prints the digest."},
+		{"node:22", "A tag can be pushed again with other content.", "`docker buildx imagetools inspect node:22` prints the digest."},
+	}
+	for _, tt := range tests {
+		f, ok := floatingImage{}.check(tt.image)
+		if !ok || !strings.HasPrefix(f.Explanation, tt.why) || !strings.HasSuffix(f.Explanation, " "+tt.how) {
+			t.Errorf("%s: explanation %q, want %q then %q", tt.image, f.Explanation, tt.why, tt.how)
+		}
+	}
+}
+
+func TestSplitTag(t *testing.T) {
+	tests := []struct{ name, repo, tag string }{
+		{"node", "node", ""},
+		{"node:22", "node", "22"},
+		{"registry:5000/app", "registry:5000/app", ""},
+		{"registry:5000/app:1.2", "registry:5000/app", "1.2"},
+		// Not a valid reference: only the split is checked.
+		{":1.2", "", "1.2"},
+	}
+	for _, tt := range tests {
+		if repo, tag := splitTag(tt.name); repo != tt.repo || tag != tt.tag {
+			t.Errorf("splitTag(%q) = %q, %q; want %q, %q", tt.name, repo, tag, tt.repo, tt.tag)
+		}
+	}
+}

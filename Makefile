@@ -43,7 +43,7 @@ cover-eval: ; $(MAKE) cover-gate COVER_PKGS=./internal/eval/
 # The packages under mutation testing, each with the number of mutants its
 # tests let survive today. One more fails the build, and so does one fewer:
 # lower the number then, or a later survivor would go unseen.
-MUTATE_BASELINE := ./internal/eval:20 ./internal/rules:15 ./internal/actions:4
+MUTATE_BASELINE := ./internal/eval:5 ./internal/rules:6 ./internal/actions:1
 
 # gremlins needs a newer Go than go.mod asks for: GOTOOLCHAIN=auto downloads it.
 GREMLINS_VERSION := v0.10.2

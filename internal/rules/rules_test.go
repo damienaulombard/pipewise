@@ -177,6 +177,25 @@ a:
 	}
 }
 
+// On one line, the rule id comes before the job, and findings equal on both
+// keep the order they were found in.
+func TestSortFindingsTies(t *testing.T) {
+	findings := []Finding{
+		{Line: 1, Rule: "b", Job: "x"},
+		{Line: 1, Rule: "a", Job: "z", Message: "first"},
+		{Line: 1, Rule: "a", Job: "z", Message: "second"},
+		{Line: 1, Rule: "a", Job: "y"},
+	}
+	sortFindings(findings)
+	var got []string
+	for _, f := range findings {
+		got = append(got, f.Rule+"/"+f.Job+"/"+f.Message)
+	}
+	if want := "a/y/,a/z/first,a/z/second,b/x/"; strings.Join(got, ",") != want {
+		t.Errorf("order = %v, want %s", got, want)
+	}
+}
+
 func TestSeverityString(t *testing.T) {
 	for s, want := range map[Severity]string{Info: "info", Warning: "warning", Error: "error"} {
 		if got := s.String(); got != want {

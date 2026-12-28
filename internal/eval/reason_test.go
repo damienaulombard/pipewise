@@ -33,6 +33,13 @@ func TestReasons(t *testing.T) {
 			{Source: SourceRule, Index: 1, Clause: "if: $DEPLOY", Unknowns: []string{"$DEPLOY"}},
 			{Source: SourceRule, Index: 1, Clause: "if: $DEPLOY", Unknowns: []string{"$DEPLOY"}},
 		}},
+		{"only the unknown variables are listed", job(`  rules:
+    - if: $CI_PIPELINE_SOURCE == "web" || $DEPLOY
+`), Options{}, r3{
+			{Source: SourceRule, Index: 1, Clause: `if: $CI_PIPELINE_SOURCE == "web" || $DEPLOY`, Unknowns: []string{"$DEPLOY"}},
+			{Source: SourceRule, Index: 1, Clause: `if: $CI_PIPELINE_SOURCE == "web" || $DEPLOY`, Unknowns: []string{"$DEPLOY"}},
+			{Source: SourceRule, Index: 1, Clause: `if: $CI_PIPELINE_SOURCE == "web" || $DEPLOY`, Unknowns: []string{"$DEPLOY"}},
+		}},
 		{"changes, exists and a reference", job(`  rules:
     - changes: [go.mod]
       exists: [Dockerfile]

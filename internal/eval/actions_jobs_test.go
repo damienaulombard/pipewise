@@ -252,6 +252,7 @@ func TestActionsExprCalls(t *testing.T) {
 		{"fromJSON(always()).x", "always", true},
 		{"contains(github.ref, failure())", "failure", true},
 		{"github.ref", "always", false},
+		{"github['ref']", "always", false},
 		{"github.event.commits.*.message", "always", false},
 		{"fromJSON('{}').x", "always", false},
 		{"success()", "always", false},
@@ -300,6 +301,23 @@ func callTree(t *testing.T, levels, width int) (actions.ReadFunc, []byte) {
 	return read, data
 }
 
+// plainJobs is a workflow of n jobs that call nothing.
+func plainJobs(n int) *actions.Workflow {
+	w := &actions.Workflow{}
+	for i := range n {
+		w.Jobs = append(w.Jobs, &actions.Job{Name: fmt.Sprintf("j%d", i)})
+	}
+	return w
+}
+
+// calling is a workflow run on push whose only job calls w.
+func calling(w *actions.Workflow) *actions.Workflow {
+	return &actions.Workflow{
+		Triggers: []actions.Trigger{{Event: "push"}},
+		Jobs:     []*actions.Job{{Name: "call", Uses: &actions.Call{Workflow: w}}},
+	}
+}
+
 // TestEvaluateWorkflowJobLimit checks that calls of reusable workflows are
 // expanded up to a bounded number of jobs: the calls past it are reported
 // and their jobs get no verdict.
@@ -323,6 +341,29 @@ func TestEvaluateWorkflowJobLimit(t *testing.T) {
 		}
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("problems:\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+		}
+	})
+	t.Run("exactly the most", func(t *testing.T) {
+		// The call itself is one of the 256 jobs.
+		res := EvaluateWorkflow(calling(plainJobs(MaxWorkflowJobs-1)), "main")
+		if len(res.Jobs) != MaxWorkflowJobs-1 || len(res.Problems) != 0 {
+			t.Errorf("%d jobs, problems %+v; want %d jobs and no problem", len(res.Jobs), res.Problems, MaxWorkflowJobs-1)
+		}
+		res = EvaluateWorkflow(calling(plainJobs(MaxWorkflowJobs)), "main")
+		if len(res.Jobs) != 0 || len(res.Problems) != 1 {
+			t.Errorf("one more: %d jobs, problems %+v; want no job and one problem", len(res.Jobs), res.Problems)
+		}
+	})
+	t.Run("exactly the most counted", func(t *testing.T) {
+		// 1 job, and 999 calls that each count for 1 + 1000 jobs.
+		w := plainJobs(1)
+		thousand := plainJobs(1000)
+		for i := range 999 {
+			w.Jobs = append(w.Jobs, &actions.Job{Name: fmt.Sprintf("call%d", i), Uses: &actions.Call{Workflow: thousand}})
+		}
+		res := EvaluateWorkflow(calling(w), "main")
+		if len(res.Problems) != 1 || !strings.Contains(res.Problems[0].Message, "its 1000000 jobs would bring") {
+			t.Errorf("problems = %+v, want one with 1000000 jobs", res.Problems)
 		}
 	})
 	t.Run("ten levels", func(t *testing.T) {

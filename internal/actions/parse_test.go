@@ -243,6 +243,7 @@ func TestParseTypes(t *testing.T) {
 func TestParseCalledWorkflowProblems(t *testing.T) {
 	files := map[string]string{
 		".github/workflows/broken.yml": "on: workflow_call\njobs:\n  x:\n    runs-on: y\n",
+		".github/workflows/empty.yml":  "",
 		".github/workflows/loop.yml":   "on: workflow_call\njobs:\n  again:\n    uses: ./.github/workflows/loop.yml\n",
 		".github/workflows/ping.yml":   "on: workflow_call\njobs:\n  p:\n    uses: ./.github/workflows/pong.yml\n",
 		".github/workflows/pong.yml":   "on: workflow_call\njobs:\n  q:\n    uses: ./.github/workflows/ping.yml\n",
@@ -261,6 +262,9 @@ func TestParseCalledWorkflowProblems(t *testing.T) {
 		{"problem in the called file", "on: push\njobs:\n  a:\n    uses: ./.github/workflows/broken.yml\n",
 			[]config.Problem{{Kind: config.KindParseError, Job: "a", Line: 4,
 				Message: `in .github/workflows/broken.yml:3: job "x" needs steps:`}}},
+		{"problem without a line in the called file", "on: push\njobs:\n  a:\n    uses: ./.github/workflows/empty.yml\n",
+			[]config.Problem{{Kind: config.KindParseError, Job: "a", Line: 4,
+				Message: `in .github/workflows/empty.yml: the workflow is empty`}}},
 		{"cycle", "on: push\njobs:\n  a:\n    uses: ./.github/workflows/loop.yml\n",
 			[]config.Problem{{Kind: KindUnresolvedWorkflow, Job: "a", Line: 4,
 				Message: `in .github/workflows/loop.yml:4: uses: ./.github/workflows/loop.yml calls itself, directly or through another workflow`}}},
@@ -362,6 +366,8 @@ func TestRepositoryRoot(t *testing.T) {
 		{".gitlab-ci.yml", "", false},
 		{"ci/.github/ci.yml", "", false},
 		{"-", "", false},
+		{"repo/workflows/ci.yml", "", false},
+		{"repo/.github/actions/ci.yml", "", false},
 	}
 	for _, tt := range tests {
 		root, ok := RepositoryRoot(filepath.FromSlash(tt.path))
@@ -434,4 +440,14 @@ func dump(js []*Job) string {
 		fmt.Fprintf(&b, "%+v\n", *j)
 	}
 	return b.String()
+}
+
+// A null `if:`, written in any way, is no condition: not the text "null".
+func TestParseNullIf(t *testing.T) {
+	for _, null := range []string{"", " null", " ~"} {
+		w := Parse([]byte("on: push\njobs:\n  a:\n    if:"+null+"\n    runs-on: x\n    steps: [{run: a}]\n"), nil)
+		if len(w.Jobs) != 1 || w.Jobs[0].If != "" || w.Jobs[0].IfLine != 0 {
+			t.Errorf("if:%s: jobs %s, want one job without a condition", null, dump(w.Jobs))
+		}
+	}
 }
