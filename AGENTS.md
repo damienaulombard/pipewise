@@ -55,6 +55,7 @@ internal/report/    text and JSON output, from pipewise.Report for lint
 internal/fix/       lint --fix: safe fixes as a unified diff
 internal/gitlab/    minimal API client for fetch (merged YAML, --fix settings)
 tools/formula/      Homebrew formula of a release, for the release workflow
+tools/mutate/       compares a mutation testing report with the baselines, for make mutate
 schema/             JSON Schemas of the lint and explain JSON reports
 testdata/           fixtures and golden files
 ```
@@ -109,16 +110,32 @@ emits: a change to the output updates the schema in the same pull request.
   `make check` and the CI run. An untested branch fails the build instead of
   waiting for review. To gate another package, add it to `COVER_PKGS` and
   nowhere else: `coverage_gate_test.go` checks the `Makefile` and the CI.
+- `make mutate`, run by `make check` and the CI, checks what coverage cannot:
+  that a test fails when the behaviour changes.
+  [gremlins](https://github.com/go-gremlins/gremlins) changes operators and
+  conditions in the packages of `MUTATE_BASELINE` in the `Makefile` (each
+  change is a mutant) and runs the tests on each. The number after each
+  package is how many mutants survive today; the build fails on any other
+  number. The output lists every surviving mutant, the known ones included:
+  compare its `LIVED` lines (file:line:column, kind of change) with those of
+  `make mutate` on `main` to find the new one. Then add a test that fails on
+  that change instead of raising the number; when fewer survive, lower the
+  number. Two things it does not catch, which still need their own test: an
+  inverted order in a list, such as `[]Verdict{Skipped, Maybe, Runs}`, and a
+  new condition of a `case` that no test reaches (counted as not covered,
+  which does not fail). `coverage_gate_test.go` checks that `make check` and the CI
+  still run it.
 - An invalid configuration never panics: it becomes a finding and the
   analysis continues.
 
 ## Before a pull request
 
-Go 1.26+ and golangci-lint v2.
+Go 1.26+ and golangci-lint v2. `make mutate`, so `make check` too, needs the
+network the first time: it downloads gremlins and the newer Go it asks for.
 
 ```sh
 make fmt
-make check   # tidy check, lint, tests, 100 % coverage of the packages in COVER_PKGS
+make check   # tidy check, lint, tests, 100 % coverage of the packages in COVER_PKGS, mutation testing
 ```
 
 ## Releasing

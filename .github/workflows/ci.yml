@@ -31,5 +31,7 @@ jobs:
         run: make test
       - name: gated packages at 100 % coverage
         run: make cover-gate
+      - name: No new surviving mutant
+        run: make mutate
       - name: Build
         run: make build
