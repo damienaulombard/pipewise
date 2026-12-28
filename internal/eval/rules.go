@@ -451,11 +451,16 @@ var sources = map[Event][]string{
 // what it cannot know.
 func refMatches(pattern string, ctx *Context, e *evaluator) Truth {
 	name, path, scoped := strings.Cut(pattern, "@")
+	if scoped && path == "" {
+		// pattern@: GitLab compares the empty path with the project's, which
+		// is never empty.
+		return False
+	}
 	t := patternMatches(name, ctx)
 	if t == Unknown {
 		e.note("the tag's name")
 	}
-	if scoped && path != "" {
+	if scoped {
 		// pattern@group/project: the project path is not known here.
 		if t != False {
 			e.note("the project path")

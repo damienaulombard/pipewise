@@ -122,6 +122,10 @@ func TestRules(t *testing.T) {
 		{"only a branch pattern", job("  only: [/^ma/]\n"), v{S, R, X}},
 		{"only a pattern matching no default branch", job("  only: [/^release/]\n"), v{S, S, X}},
 		{"only a ref in another project", job("  only: [main@group/project]\n"), v{S, X, X}},
+		{"only a ref with an empty project path", job("  only: [main@]\n"), v{S, S, S}},
+		{"only a pattern with an empty project path", job("  only: [/^ma/@]\n"), v{S, S, S}},
+		{"only merge_requests and a ref with an empty project path", job("  only: [merge_requests, \"main@\"]\n"), v{R, S, S}},
+		{"except a ref with an empty project path", job("  except: [main@]\n"), v{S, R, R}},
 		{"only variables", job(`  only:
     variables: [$CI_COMMIT_TAG]
 `), v{S, S, R}},

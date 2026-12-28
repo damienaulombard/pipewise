@@ -103,6 +103,12 @@ func TestReasons(t *testing.T) {
 			{Source: SourceOnlyExcept, Clause: "only: refs [/^release-/, main@group/app]", Unknowns: []string{"the project path"}},
 			{Source: SourceOnlyExcept, Clause: "only: refs [/^release-/, main@group/app]", Unknowns: []string{"the tag's name", "the project path"}},
 		}},
+		{"a ref with an empty project path leaves nothing unknown", job(`  only: [main@]
+`), Options{}, r3{
+			{Source: SourceOnlyExcept, Clause: "only: refs [main@]", Sure: true},
+			{Source: SourceOnlyExcept, Clause: "only: refs [main@]", Sure: true},
+			{Source: SourceOnlyExcept, Clause: "only: refs [main@]", Sure: true},
+		}},
 		{"default only, kept", job(""), Options{SkipBranchPipelinesForMRs: False}, r3{
 			{Source: SourceDefault, Clause: "GitLab's default only: [branches, tags]", Sure: true},
 			{Source: SourceDefault, Clause: "GitLab's default only: [branches, tags]", Sure: true},
