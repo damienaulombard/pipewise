@@ -43,6 +43,9 @@ func TestNoCache(t *testing.T) {
 			name: "trigger job, even with an inherited install",
 			yaml: "default:\n  before_script: [npm ci]\ndownstream:\n  trigger: {project: group/other}\n",
 		},
+		{name: "go commands that download nothing", yaml: "build:\n  script: [go mod edit, go mod, go help download]\n"},
+		{name: "python without pip", yaml: "build:\n  script: [python3, python app.py]\n"},
+		{name: "pip as an argument of another program", yaml: "build:\n  script: [echo pip install]\n"},
 		{name: "version and help flags", yaml: "build:\n  script: [yarn --version, mvn -v, ./gradlew --help, npm -h]\n"},
 		{name: "a package manager without a subcommand", yaml: "build:\n  script: [npm, pip --no-cache-dir]\n"},
 		{name: "yarn with only flags", yaml: "build:\n  script: [yarn --frozen-lockfile]\n", managers: "yarn"},
@@ -80,6 +83,21 @@ func TestNoCacheSuggestion(t *testing.T) {
     - key:
         files: [package-lock.json]
       paths: [.npm/]
+`
+	if got[0].Suggestion != want {
+		t.Errorf("suggestion:\n%s\nwant:\n%s", got[0].Suggestion, want)
+	}
+
+	// No variables: when no package manager needs one.
+	got = assertFindings(t, "build:\n  script: [pnpm install]\n", "no-cache", []brief{
+		{Info, "build", 1, `Job "build" installs dependencies with pnpm but has no cache.`},
+	})
+	want = `build:
+  # pnpm: run "pnpm config set store-dir .pnpm-store" before installing.
+  cache:
+    - key:
+        files: [pnpm-lock.yaml]
+      paths: [.pnpm-store/]
 `
 	if got[0].Suggestion != want {
 		t.Errorf("suggestion:\n%s\nwant:\n%s", got[0].Suggestion, want)

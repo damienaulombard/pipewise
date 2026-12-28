@@ -67,6 +67,12 @@ func TestActionsExprOperators(t *testing.T) {
 		{`!!'x'`, True},
 		{`!0`, True},
 
+		// Equal operands.
+		{`1 < 1`, False},
+		{`1 <= 1`, True},
+		{`1 > 1`, False},
+		{`1 >= 1`, True},
+
 		// Loose equality: strings ignore case, other types are coerced to
 		// numbers.
 		{`'abc' == 'ABC'`, True},
@@ -153,6 +159,7 @@ func TestActionsExprGitHubContext(t *testing.T) {
 		{`github.ref == 1`, want{False, False, False}},
 		{`github.ref == github.ref`, want{Unknown, True, Unknown}},
 		{`github.ref < 'z'`, want{Unknown, True, Unknown}},
+		{`'z' > github.ref`, want{Unknown, True, Unknown}},
 		{`github.ref`, want{True, True, True}},
 		{`!github.ref`, want{False, False, False}},
 
@@ -232,6 +239,7 @@ func TestActionsExprFunctions(t *testing.T) {
 		{`toJSON(github) != ''`, want{Unknown, Unknown, Unknown}},
 		{`join(github.event.commits.*.message) != ''`, want{Unknown, Unknown, Unknown}},
 		{`hashFiles('go.sum') != ''`, want{Unknown, Unknown, Unknown}},
+		{`hashFiles('go.sum', 'go.mod') != ''`, want{Unknown, Unknown, Unknown}},
 	}
 	for _, tt := range tests {
 		for _, ev := range Events {
@@ -277,6 +285,7 @@ func TestActionsExprUnknowns(t *testing.T) {
 		{`contains(github.event.pull_request.labels.*.name, 'ci')`, MergeRequest, ActionsResult{Unknown, []string{"github.event.pull_request.labels.*.name"}}},
 		{`matrix[env.K]`, DefaultBranch, ActionsResult{Unknown, []string{"env.k", "matrix"}}},
 		{`github[github.event_name]`, DefaultBranch, ActionsResult{Unknown, []string{"github.push"}}},
+		{`github[github.ref]`, Tag, ActionsResult{Unknown, []string{"github", "github.ref"}}},
 		{`github.event.commits[*].id`, DefaultBranch, ActionsResult{Unknown, []string{"github.event.commits.*.id"}}},
 		{`github[1]`, DefaultBranch, ActionsResult{Unknown, []string{"github.1"}}},
 		{`github['ref_type'] == 'branch'`, DefaultBranch, ActionsResult{True, nil}},
@@ -318,6 +327,8 @@ func TestActionsExprSyntaxErrors(t *testing.T) {
 		{`a | b`, 2},
 		{`$X`, 0},
 		{`${{ a }} && ${{ b }}`, 6},
+		{`${{ true//`, 0},
+		{`true }}`, 5},
 		{"  ${{ a = b }}", 8},
 		{`github[]`, 7},
 		{`()`, 1},
@@ -330,6 +341,7 @@ func TestActionsExprSyntaxErrors(t *testing.T) {
 		{`1 ==`, 4},
 		{`github.`, 7},
 		{`github.'x'`, 7},
+		{`github.(`, 7},
 		{`github[*`, 8},
 		{`github['x'`, 10},
 		{`contains('a')`, 0},
@@ -383,6 +395,10 @@ func TestActionsExprDepthLimit(t *testing.T) {
 	if _, err := ParseActionsExpr(ok); err != nil {
 		t.Errorf("%d levels: %v", maxActionsDepth-1, err)
 	}
+	// Operands side by side are not nested.
+	if _, err := ParseActionsExpr("true" + strings.Repeat(" && true", 2*maxActionsDepth)); err != nil {
+		t.Errorf("%d operands side by side: %v", 2*maxActionsDepth+1, err)
+	}
 }
 
 func TestActionsExprString(t *testing.T) {
@@ -414,4 +430,20 @@ func mustParseActions(t *testing.T, src string) anode {
 		t.Fatal(err)
 	}
 	return e.root
+}
+
+func TestFormatStringErrors(t *testing.T) {
+	tests := []struct{ format, want string }{
+		{"ab{x}c", `invalid argument "{x}"`},
+		{"ab{-1}c", `invalid argument "{-1}"`},
+		{"ab{1}c", `invalid argument "{1}"`},
+		{"ab{0", "unclosed { at 2"},
+		{"ab}", "unmatched } at 2"},
+	}
+	for _, tt := range tests {
+		got, err := formatString(tt.format, []string{"arg"})
+		if err == nil || err.Error() != tt.want {
+			t.Errorf("formatString(%q) = %q, %v; want the error %q", tt.format, got, err, tt.want)
+		}
+	}
 }
