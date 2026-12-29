@@ -1,0 +1,4 @@
+downstream:
+  trigger: group/deploy
+  rules:
+    - when: on_success

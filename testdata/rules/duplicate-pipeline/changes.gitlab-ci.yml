@@ -1,0 +1,11 @@
+test:
+  script: [make test]
+  rules:
+    - changes: [src/**/*]
+
+# Depends on the name of the branch in one of the two pipelines.
+docs:
+  script: [make docs]
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH =~ /^docs/

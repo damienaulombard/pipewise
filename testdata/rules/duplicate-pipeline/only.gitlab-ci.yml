@@ -1,0 +1,3 @@
+lint:
+  script: [make lint]
+  only: [branches, merge_requests]

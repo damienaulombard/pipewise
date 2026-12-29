@@ -72,6 +72,7 @@ type Options struct {
 	DefaultBranch string
 	// SkipBranchPipelinesForMRs is the GitLab project setting "skip branch
 	// pipelines for merge requests" (--skip-branch-pipelines-for-mrs).
+	// duplicate-pipeline reports unless it is SettingTrue.
 	SkipBranchPipelinesForMRs Setting
 	// ReadFile reads a file of the repository by its slash-separated path
 	// from the repository root, as in ".github/workflows/build.yml": the
@@ -121,7 +122,7 @@ const (
 	VerdictManual Verdict = "manual"
 	// VerdictMaybe means the configuration alone cannot decide (changed
 	// files, files in the repository, a variable pipewise cannot know). It
-	// never counts towards redundant-job.
+	// never counts towards redundant-job or duplicate-pipeline.
 	VerdictMaybe Verdict = "maybe"
 )
 

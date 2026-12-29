@@ -13,6 +13,10 @@ const (
 	DefaultBranch
 	// Tag is the push of a tag on that commit.
 	Tag
+	// branchWithMR is a push to a branch other than the default one, with an
+	// open merge request: the branch pipeline that duplicates the merge
+	// request's. It is internal, so neither in Events nor in the reports.
+	branchWithMR
 )
 
 // Events lists the simulated events in order.
@@ -24,8 +28,10 @@ func (e Event) String() string {
 		return "merge request"
 	case DefaultBranch:
 		return "default branch"
-	default:
+	case Tag:
 		return "tag"
+	default:
+		return "branch with an open merge request"
 	}
 }
 
@@ -40,7 +46,10 @@ type Context struct {
 	DefaultBranch string
 	vars          map[string]string
 	present       map[string]bool
-	undefined     map[string]bool
+	// other holds the variables whose value is not known, except that it
+	// differs from this one.
+	other     map[string]string
+	undefined map[string]bool
 	// undefinedPrefixes are variable families absent from this pipeline.
 	undefinedPrefixes []string
 }
@@ -53,6 +62,7 @@ func NewContext(ev Event, defaultBranch string) *Context {
 		DefaultBranch: defaultBranch,
 		vars:          map[string]string{"CI_DEFAULT_BRANCH": defaultBranch},
 		present:       map[string]bool{},
+		other:         map[string]string{},
 		undefined:     map[string]bool{},
 		// GitHub pull request pipelines are none of the three events.
 		undefinedPrefixes: []string{"CI_EXTERNAL_PULL_REQUEST_"},
@@ -84,6 +94,13 @@ func NewContext(ev Event, defaultBranch string) *Context {
 		c.undefined["CI_COMMIT_BRANCH"] = true
 		c.undefined["CI_OPEN_MERGE_REQUESTS"] = true
 		c.undefinedPrefixes = append(c.undefinedPrefixes, "CI_MERGE_REQUEST_")
+	case branchWithMR:
+		c.vars["CI_PIPELINE_SOURCE"] = "push"
+		c.other["CI_COMMIT_BRANCH"] = defaultBranch
+		c.other["CI_COMMIT_REF_NAME"] = defaultBranch
+		c.present["CI_OPEN_MERGE_REQUESTS"] = true
+		c.undefined["CI_COMMIT_TAG"] = true
+		c.undefinedPrefixes = append(c.undefinedPrefixes, "CI_MERGE_REQUEST_")
 	}
 	return c
 }
@@ -92,6 +109,9 @@ func NewContext(ev Event, defaultBranch string) *Context {
 func (c *Context) Lookup(name string) (string, VarState) {
 	if v, ok := c.vars[name]; ok {
 		return v, Defined
+	}
+	if v, ok := c.other[name]; ok {
+		return v, DefinedOther
 	}
 	if c.present[name] {
 		return "", DefinedUnknown

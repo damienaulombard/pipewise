@@ -44,6 +44,10 @@ const (
 	// DefinedUnknown: the variable exists and is not empty, but its value
 	// cannot be known, such as the name of the tag being pushed.
 	DefinedUnknown
+	// DefinedOther: like DefinedUnknown, but the value is known to differ
+	// from the one returned alongside, such as the name of a branch other
+	// than the default one.
+	DefinedOther
 	// UnknownValue: the variable may or may not exist, with any value.
 	UnknownValue
 )
@@ -361,7 +365,8 @@ const (
 	kindString
 	kindBool
 	kindPattern
-	// kindSome is a non-empty string whose content is unknown.
+	// kindSome is a non-empty string whose content is unknown, but differs
+	// from s when s is set.
 	kindSome
 	kindUnknown
 )
@@ -406,6 +411,8 @@ func (n variableNode) eval(env Env) (value, error) {
 		return value{kind: kindNull}, nil
 	case DefinedUnknown:
 		return value{kind: kindSome}, nil
+	case DefinedOther:
+		return value{kind: kindSome, s: s}, nil
 	default:
 		return unknown, nil
 	}
@@ -508,19 +515,20 @@ func (n *binaryNode) match(l, r value) (value, error) {
 // equal is GitLab's compare_with_coercion: a boolean and a string compare as
 // strings; otherwise values must be of the same kind and equal. Two patterns
 // are never equal, being distinct objects. A string of unknown content is
-// known to differ only from what no non-empty string can equal.
+// known to differ only from what no non-empty string can equal, and from the
+// string it excludes, if any.
 func equal(l, r value) Truth {
 	if l.kind == kindUnknown || r.kind == kindUnknown {
 		return Unknown
 	}
 	if l.kind == kindSome || r.kind == kindSome {
-		other := l
+		some, other := r, l
 		if l.kind == kindSome {
-			other = r
+			some, other = l, r
 		}
 		switch {
 		case other.kind == kindNull, other.kind == kindPattern,
-			other.kind == kindString && other.s == "":
+			other.kind == kindString && (other.s == "" || other.s == some.s):
 			return False
 		default:
 			return Unknown

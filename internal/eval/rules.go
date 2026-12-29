@@ -42,6 +42,10 @@ type JobResult struct {
 	Verdicts [3]Verdict
 	// Reasons say, for each event, what decided the verdict.
 	Reasons [3]Reason
+	// BranchWithMR is the verdict on a push to a branch other than the
+	// default one, with an open merge request. It is for the rules only: the
+	// reports keep the three events.
+	BranchWithMR Verdict
 }
 
 // On returns the job's verdict for ev.
@@ -64,7 +68,9 @@ type Options struct {
 	// SkipBranchPipelinesForMRs is the project setting of the same name. Like
 	// workflow: rules, it removes the default `only: [branches, tags]` of jobs
 	// that have neither rules nor only. It is not in the configuration, so
-	// Unknown is the safe value when the project has not been asked.
+	// Unknown is the safe value when the project has not been asked. When
+	// True, a branch with an open merge request gets no branch pipeline
+	// (JobResult.BranchWithMR); Unknown counts as False there.
 	SkipBranchPipelinesForMRs Truth
 }
 
@@ -96,8 +102,26 @@ func Evaluate(p *config.Pipeline, opts Options) *Result {
 		}
 		res.Jobs = append(res.Jobs, jr)
 	}
+	// Taken before branchWithMR is evaluated: an expression only that push
+	// reaches is not reported.
 	res.Problems = e.problems
+	e.branchWithMR(p, res, opts)
 	return res
+}
+
+// branchWithMR sets the BranchWithMR verdict of the jobs of res.
+func (e *evaluator) branchWithMR(p *config.Pipeline, res *Result, opts Options) {
+	if opts.SkipBranchPipelinesForMRs == True {
+		// GitLab creates the merge request pipeline only: the verdicts stay
+		// Skipped, their zero value.
+		return
+	}
+	ctx := NewContext(branchWithMR, opts.DefaultBranch)
+	workflow, workflowWhy := e.workflow(p.Workflow, ctx)
+	for i, j := range p.Jobs {
+		v, why := e.job(j, ctx)
+		res.Jobs[i].BranchWithMR, _ = gate(workflow, v, workflowWhy, why)
+	}
 }
 
 // gate applies the workflow verdict to a job's: no pipeline, no job. The
@@ -180,7 +204,7 @@ type recorder struct {
 
 func (r *recorder) Lookup(name string) (string, VarState) {
 	v, s := r.Context.Lookup(name)
-	if s == UnknownValue || s == DefinedUnknown {
+	if s == UnknownValue || s == DefinedUnknown || s == DefinedOther {
 		r.read = append(r.read, "$"+name)
 	}
 	return v, s
@@ -445,6 +469,7 @@ var sources = map[Event][]string{
 	MergeRequest:  {"merge_request", "merge_requests"},
 	DefaultBranch: {"push", "pushes"},
 	Tag:           {"push", "pushes"},
+	branchWithMR:  {"push", "pushes"},
 }
 
 // refMatches follows GitLab's Policy::Refs for one pattern, and notes in e
@@ -458,7 +483,11 @@ func refMatches(pattern string, ctx *Context, e *evaluator) Truth {
 	}
 	t := patternMatches(name, ctx)
 	if t == Unknown {
-		e.note("the tag's name")
+		if ctx.Event == Tag {
+			e.note("the tag's name")
+		} else {
+			e.note("the branch's name")
+		}
 	}
 	if scoped {
 		// pattern@group/project: the project path is not known here.
@@ -473,7 +502,7 @@ func refMatches(pattern string, ctx *Context, e *evaluator) Truth {
 func patternMatches(pattern string, ctx *Context) Truth {
 	switch {
 	case pattern == "tags" && ctx.Event == Tag,
-		pattern == "branches" && ctx.Event == DefaultBranch:
+		pattern == "branches" && (ctx.Event == DefaultBranch || ctx.Event == branchWithMR):
 		return True
 	}
 	for _, s := range sources[ctx.Event] {
@@ -487,6 +516,12 @@ func patternMatches(pattern string, ctx *Context) Truth {
 			return truth(re.MatchString(ctx.DefaultBranch))
 		}
 		return truth(pattern == ctx.DefaultBranch)
+	case branchWithMR:
+		// As for a tag, but the name is known not to be the default branch's.
+		if keywords[pattern] || pattern == ctx.DefaultBranch {
+			return False
+		}
+		return Unknown
 	case Tag:
 		// GitLab compares any other pattern with the tag's name, which is
 		// not known: names and regular expressions are unknown. Keywords

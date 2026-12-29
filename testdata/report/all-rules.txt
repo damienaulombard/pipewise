@@ -159,4 +159,25 @@
       rules:
         - if: $CI_COMMIT_TAG
 
-.gitlab-ci.yml: 13 findings: 2 errors, 5 warnings, 6 info.
+.gitlab-ci.yml:48: warning duplicate-pipeline
+  Job "docs" runs twice for the same push to a branch with an open merge
+  request: in the branch pipeline and in the merge request pipeline.
+  why: When a branch has an open merge request, one push to it creates two
+       pipelines, one for the branch and one for the merge request, and a job in
+       both takes runner time twice. With the suggested block, a branch without
+       a merge request gets no pipeline; to keep one there, exclude branch
+       pipelines instead with a rule `if: $CI_COMMIT_BRANCH &&
+       $CI_OPEN_MERGE_REQUESTS` and `when: never`. Adding workflow: rules:
+       removes GitLab's default only: [branches, tags], so jobs without rules or
+       only will also run in merge request pipelines. This finding does not
+       apply when the project setting "Skip branch pipelines for merge requests"
+       is on, which pipewise cannot see: pass --skip-branch-pipelines-for-mrs
+       true to say so.
+  fix:
+    workflow:
+      rules:
+        - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+        - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+        - if: $CI_COMMIT_TAG
+
+.gitlab-ci.yml: 14 findings: 2 errors, 6 warnings, 6 info.
