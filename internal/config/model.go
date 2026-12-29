@@ -67,11 +67,22 @@ type Job struct {
 	// Needs is true when the job declares `needs:`, own or through extends,
 	// even `needs: []`.
 	Needs bool
+	// NeededJobs are the jobs named in `needs:`, own or through extends. The
+	// ones a rule names (`rules:needs`) are on that rule.
+	NeededJobs []Need
 	// Dependencies is nil when the job does not declare `dependencies:`, and
 	// empty for `dependencies: []`.
 	Dependencies []string
 	// Extends lists the parents the job declared, before resolution.
 	Extends []string
+}
+
+// Need is a job of the same pipeline named in `needs:` or `rules:needs`.
+type Need struct {
+	Job string
+	// Optional is true for `optional: true`: GitLab then creates the
+	// pipeline even when the job is not in it.
+	Optional bool
 }
 
 // Position is where a rule or filter is written: its line, and the
@@ -96,6 +107,9 @@ type Rule struct {
 	ChangesCompareTo bool
 	Exists           bool
 	AllowFailure     *bool
+	// NeededJobs are the jobs named in the rule's `needs:`, which replaces
+	// the job's when the rule matches.
+	NeededJobs []Need
 	// Reference is set for a `!reference [...]` entry that was not resolved,
 	// as the dotted path it points to. The rule's content is then unknown.
 	Reference string

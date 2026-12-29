@@ -58,7 +58,7 @@ func golden(t *testing.T, name string, got []byte) {
 }
 
 func TestGolden(t *testing.T) {
-	for _, name := range []string{"all-rules", "clean"} {
+	for _, name := range []string{"all-rules", "clean", "needed"} {
 		t.Run(name, func(t *testing.T) {
 			r := analyze(t, name+".gitlab-ci.yml", ".gitlab-ci.yml")
 			var text, js bytes.Buffer

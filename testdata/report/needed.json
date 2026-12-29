@@ -1,0 +1,68 @@
+{
+  "schema": 1,
+  "platform": "gitlab",
+  "file": ".gitlab-ci.yml",
+  "findings": [
+    {
+      "rule": "floating-image",
+      "severity": "info",
+      "job": "test",
+      "line": 2,
+      "message": "Job \"test\" runs in image \"alpine:3.20\", which is pinned by tag but not by digest.",
+      "explanation": "A tag can be pushed again with other content. A digest pins the exact image, so a rebuild uses the same bytes. `docker buildx imagetools inspect alpine:3.20` prints the digest.",
+      "suggestion": "test:\n  image: alpine:3.20@sha256:<digest>\n"
+    },
+    {
+      "rule": "missing-interruptible",
+      "severity": "info",
+      "job": "test",
+      "line": 2,
+      "message": "Job \"test\" runs on merge requests but does not set interruptible.",
+      "explanation": "When a new commit is pushed to a merge request, GitLab can cancel the pipeline of the previous commit, but a job that has started is cancelled only if it is interruptible. This one keeps running for a commit nobody will merge. Setting interruptible: true under default: covers every job at once.",
+      "suggestion": "test:\n  interruptible: true\n"
+    },
+    {
+      "rule": "redundant-job",
+      "severity": "error",
+      "job": "test",
+      "line": 2,
+      "message": "Job \"test\" runs 2 times for the same commit: on the merge request and on the default branch.",
+      "explanation": "With merged results pipelines and no direct pushes to the default branch, the merge request pipeline already tests the exact commit that lands on the default branch, and a tag only names that commit. Running the job again there cannot find anything new; it only costs runner time and delays the release. No fix is printed: it would remove \"test\" from a pipeline where \"deploy\" lists it in needs: or dependencies:, and GitLab rejects a pipeline where a job needs one that is not in it. Change \"deploy\" first (if it can run without \"test\", use needs: with optional: true), then keep \"test\" on one event.",
+      "suggestion": ""
+    },
+    {
+      "rule": "floating-image",
+      "severity": "info",
+      "job": "deploy",
+      "line": 9,
+      "message": "Job \"deploy\" runs in image \"alpine:3.20\", which is pinned by tag but not by digest.",
+      "explanation": "A tag can be pushed again with other content. A digest pins the exact image, so a rebuild uses the same bytes. `docker buildx imagetools inspect alpine:3.20` prints the digest.",
+      "suggestion": "deploy:\n  image: alpine:3.20@sha256:<digest>\n"
+    }
+  ],
+  "jobs": [
+    {
+      "name": "test",
+      "line": 2,
+      "verdicts": {
+        "merge_request": "runs",
+        "default_branch": "runs",
+        "tag": "skipped"
+      }
+    },
+    {
+      "name": "deploy",
+      "line": 9,
+      "verdicts": {
+        "merge_request": "skipped",
+        "default_branch": "runs",
+        "tag": "skipped"
+      }
+    }
+  ],
+  "summary": {
+    "error": 1,
+    "warning": 0,
+    "info": 3
+  }
+}

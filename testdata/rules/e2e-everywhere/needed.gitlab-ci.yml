@@ -1,0 +1,12 @@
+# deploy needs the suite on the default branch: no fix is printed.
+e2e:
+  script: [make e2e]
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+deploy:
+  script: [make deploy]
+  needs: [e2e]
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH

@@ -2,8 +2,10 @@ package rules
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
+	"github.com/damienaulombard/pipewise/internal/config"
 	"github.com/damienaulombard/pipewise/internal/eval"
 )
 
@@ -60,7 +62,7 @@ func (r redundantJob) Check(a *Analysis) []Finding {
 		if len(runs) < 2 {
 			continue
 		}
-		out = append(out, Finding{
+		out = append(out, unlessNeeded(RedundantNeededBy(a.Result.Jobs, jr), Finding{
 			Rule:     r.ID(),
 			Severity: Error,
 			Job:      jr.Job.Name,
@@ -71,7 +73,7 @@ func (r redundantJob) Check(a *Analysis) []Finding {
 				"and a tag only names that commit. Running the job again there cannot find anything new; " +
 				"it only costs runner time and delays the release.",
 			Suggestion: suggestion(jr.Job.Name, keepRules[runs[0]], jr.Job.Only != nil || jr.Job.Except != nil),
-		})
+		}))
 	}
 	return out
 }
@@ -124,6 +126,67 @@ func RedundantCondition(jr eval.JobResult) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// RedundantNeededBy returns the jobs that make the redundant-job fix of jr
+// unsafe, as neededBy does, the kept event being the one of
+// RedundantCondition. It must surely run on one.
+func RedundantNeededBy(jobs []eval.JobResult, jr eval.JobResult) []string {
+	return neededBy(jobs, jr, surelyRuns(jr.Verdicts)[0])
+}
+
+// neededBy returns the names of the other jobs that keeping jr on the event
+// keep alone would break, in the order of jobs: those that need it and may be
+// in the pipeline of an event jr would be removed from. GitLab refuses to
+// create such a pipeline.
+func neededBy(jobs []eval.JobResult, jr eval.JobResult, keep eval.Event) []string {
+	var out []string
+	for _, other := range jobs {
+		name := other.Job.Name
+		// A key written twice in the file is listed twice.
+		if name == jr.Job.Name || slices.Contains(out, name) || !requires(other.Job, jr.Job.Name) {
+			continue
+		}
+		for _, ev := range eval.Events {
+			if ev != keep && jr.On(ev) != eval.Skipped && other.On(ev) != eval.Skipped {
+				out = append(out, name)
+				break
+			}
+		}
+	}
+	return out
+}
+
+// requires tells whether j cannot be in a pipeline without the job named
+// name: it lists it in dependencies:, or in needs: (its own or a rule's,
+// whichever rule matches) without optional: true.
+func requires(j *config.Job, name string) bool {
+	need := config.Need{Job: name}
+	return slices.Contains(j.Dependencies, name) || slices.Contains(j.NeededJobs, need) ||
+		slices.ContainsFunc(j.Rules, func(r config.Rule) bool { return slices.Contains(r.NeededJobs, need) })
+}
+
+// unlessNeeded returns f as it is when by, the jobs its fix would break, is
+// empty. Otherwise it returns f without the fix, and with an explanation that
+// names them.
+func unlessNeeded(by []string, f Finding) Finding {
+	if len(by) == 0 {
+		return f
+	}
+	names := make([]string, len(by))
+	for i, name := range by {
+		names[i] = fmt.Sprintf("%q", name)
+	}
+	who, list, they := names[0], "lists", "it"
+	if len(names) > 1 {
+		who, list, they = joinAnd(names), "list", "they"
+	}
+	f.Suggestion = ""
+	f.Explanation += fmt.Sprintf(" No fix is printed: it would remove %[1]q from a pipeline where %[2]s %[3]s it in "+
+		"needs: or dependencies:, and GitLab rejects a pipeline where a job needs one that is not in it. "+
+		"Change %[2]s first (if %[4]s can run without %[1]q, use needs: with optional: true), "+
+		"then keep %[1]q on one event.", f.Job, who, list, they)
+	return f
 }
 
 // suggestion keeps the job on one event. GitLab rejects rules next to

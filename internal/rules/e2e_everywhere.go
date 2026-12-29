@@ -43,7 +43,7 @@ func (r e2eEverywhere) Check(a *Analysis) []Finding {
 		if len(where) < 2 {
 			continue
 		}
-		out = append(out, Finding{
+		out = append(out, unlessNeeded(neededBy(a.Result.Jobs, jr, eval.MergeRequest), Finding{
 			Rule:     r.ID(),
 			Severity: Warning,
 			Job:      j.Name,
@@ -55,7 +55,7 @@ func (r e2eEverywhere) Check(a *Analysis) []Finding {
 				"Run the suite once, on the merge request, where it can still stop the merge; " +
 				"if it is too slow for merge requests, run it on the default branch only.",
 			Suggestion: suggestion(j.Name, keepRules[eval.MergeRequest], j.Only != nil || j.Except != nil),
-		})
+		}))
 	}
 	return out
 }

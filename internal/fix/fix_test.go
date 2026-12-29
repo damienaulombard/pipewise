@@ -3,6 +3,7 @@ package fix
 import (
 	"bytes"
 	"flag"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -696,6 +697,70 @@ func TestFixRedundantNeeded(t *testing.T) {
 	data := []byte(a + "b:\n  script: [b]\n  needs:\n    - pipeline: other\n      job: x\n")
 	if res := Fix("ci.yml", data, rules.Analyze(data, opts), met); !strings.Contains(res.Diff, "-  rules:\n") {
 		t.Errorf("needs of another job: diff\n%s\nskipped %+v", res.Diff, res.Skipped)
+	}
+}
+
+// What lint withholds, --fix leaves alone: on every redundant-job fixture,
+// each job whose fix is not printed is skipped because of a job that needs it.
+// A job whose fix is printed is fixed, unless the fixture is in stricter.
+func TestFixRedundantWithheld(t *testing.T) {
+	// The job is in a needs: or dependencies: written in the file, which
+	// --fix never touches: optional, or not on an event the fix drops.
+	stricter := map[string]bool{
+		"needs-optional":            true,
+		"skipped":                   true,
+		"dependencies-skipped":      true,
+		"reported-skipped":          true,
+		"chain-fixed":               true,
+		"self":                      true,
+		"keeps-default-branch-safe": true,
+	}
+	fixtures, err := filepath.Glob(filepath.Join("..", "..", "testdata", "rules", "redundant-job", "*.gitlab-ci.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	withheld := 0
+	for _, path := range fixtures {
+		name := strings.TrimSuffix(filepath.Base(path), ".gitlab-ci.yml")
+		t.Run(name, func(t *testing.T) {
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			outcome := rules.Analyze(data, opts)
+			res := Fix(path, data, outcome, met)
+			reasons := map[string]string{}
+			for _, s := range res.Skipped {
+				if s.Rule == "redundant-job" {
+					reasons[s.Job] = s.Reason
+				}
+			}
+			for _, f := range outcome.Findings {
+				if f.Rule != "redundant-job" {
+					continue
+				}
+				reason, skipped := reasons[f.Job]
+				if f.Suggestion != "" {
+					if skipped != stricter[name] || !skipped && !strings.Contains(res.Diff, "+  rules:\n") {
+						t.Errorf("lint prints a fix for %q; skipped by --fix: %v (%s), want %v\n%s",
+							f.Job, skipped, reason, stricter[name], res.Diff)
+					}
+					continue
+				}
+				withheld++
+				// The first job lint names, or the hidden job .name it
+				// gets its needs: from.
+				_, rest, _ := strings.Cut(f.Explanation, `from a pipeline where "`)
+				other, _, _ := strings.Cut(rest, `"`)
+				is := fmt.Sprintf("%q is in the needs: or dependencies: of ", f.Job)
+				if !strings.HasPrefix(reason, is+`"`+other+`"`) && !strings.HasPrefix(reason, is+`".`+other+`"`) {
+					t.Errorf("lint prints no fix for %q because of %q, --fix skips it for %q", f.Job, other, reason)
+				}
+			}
+		})
+	}
+	if withheld == 0 {
+		t.Errorf("no fix withheld in %d fixtures", len(fixtures))
 	}
 }
 

@@ -1,6 +1,9 @@
 package rules
 
 import (
+	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -117,6 +120,104 @@ func TestRedundantJob(t *testing.T) {
 			}
 			if f.Severity != Error || f.Line != 1 || f.Job == "" || f.Explanation == "" {
 				t.Errorf("finding = %+v", f)
+			}
+		})
+	}
+}
+
+// noFix is the end of the explanation of a finding on job whose fix is
+// withheld for one other job.
+func noFix(job, other string) string {
+	return fmt.Sprintf(" No fix is printed: it would remove %[1]q from a pipeline where %[2]q lists it in "+
+		"needs: or dependencies:, and GitLab rejects a pipeline where a job needs one that is not in it. "+
+		"Change %[2]q first (if it can run without %[1]q, use needs: with optional: true), "+
+		"then keep %[1]q on one event.", job, other)
+}
+
+// assertFix checks the fix of finding f: suggest and an explanation that
+// says nothing of it, or with no suggest, an explanation ending with note.
+func assertFix(t *testing.T, f Finding, suggest, note string) {
+	t.Helper()
+	if f.Suggestion != suggest {
+		t.Errorf("%s: suggestion:\n got  %q\n want %q", f.Rule, f.Suggestion, suggest)
+	}
+	why, found := strings.CutSuffix(f.Explanation, note)
+	if !found || why == "" || strings.Contains(why, "No fix is printed") {
+		t.Errorf("%s: explanation:\n got  %s\n want it to end with %q", f.Rule, f.Explanation, note)
+	}
+}
+
+// The fix of redundant-job is printed only when no job needs the reported
+// one on an event the fix drops.
+func TestRedundantJobNeeded(t *testing.T) {
+	const onMergeRequest = "test:\n  rules:\n    - if: $CI_PIPELINE_SOURCE == \"merge_request_event\"\n"
+	const onDefaultBranch = "test:\n  rules:\n    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH\n"
+	type want struct{ job, suggest, note string }
+	safe := []want{{"test", onMergeRequest, ""}}
+	unsafe := []want{{"test", "", noFix("test", "deploy")}}
+	tests := map[string][]want{
+		"needs-name":               unsafe,
+		"needs-job":                unsafe,
+		"needs-optional-false":     unsafe,
+		"needs-optional":           safe,
+		"needs-extends":            unsafe,
+		"needs-reference":          unsafe,
+		"needs-reference-list":     unsafe,
+		"needs-reference-item":     unsafe,
+		"needs-reference-optional": safe,
+		"needs-pipeline":           safe,
+		"needs-project":            safe,
+		"needs-both":               unsafe,
+		"needs-both-reversed":      unsafe,
+		"rules-needs-name":         unsafe,
+		"rules-needs-job":          unsafe,
+		"rules-needs-optional":     safe,
+		"rules-needs-other-rule":   unsafe,
+		"dependencies":             unsafe,
+		"dependencies-optional":    unsafe,
+		"dependencies-skipped":     safe,
+		"skipped":                  safe,
+		"reported-skipped":         safe,
+		"reported-manual":          unsafe,
+		"reported-maybe":           unsafe,
+		"manual":                   unsafe,
+		"maybe":                    unsafe,
+		"trigger":                  unsafe,
+		"self":                     safe,
+		"duplicate":                unsafe,
+		"two-jobs": {{"test", "", " No fix is printed: it would remove \"test\" from a pipeline where " +
+			"\"publish\" and \"deploy\" list it in needs: or dependencies:, and GitLab rejects a pipeline " +
+			"where a job needs one that is not in it. Change \"publish\" and \"deploy\" first " +
+			"(if they can run without \"test\", use needs: with optional: true), then keep \"test\" on one event."}},
+		"chain":                     {{"build", "", noFix("build", "test")}, {"test", onMergeRequest, ""}},
+		"chain-fixed":               {{"build", strings.Replace(onMergeRequest, "test", "build", 1), ""}},
+		"keeps-default-branch":      unsafe,
+		"keeps-default-branch-safe": {{"test", onDefaultBranch, ""}},
+		"drops-merge-request":       {{"test", "", noFix("test", "review")}},
+	}
+	dir := filepath.Join("..", "..", "testdata", "rules", "redundant-job")
+	files, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != len(tests) {
+		t.Errorf("%d fixtures in %s, %d tested", len(files), dir, len(tests))
+	}
+	for name, want := range tests {
+		t.Run(name, func(t *testing.T) {
+			data, err := os.ReadFile(filepath.Join(dir, name+".gitlab-ci.yml"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := only(analyze(string(data)), "redundant-job")
+			if len(got) != len(want) {
+				t.Fatalf("got %d findings %+v, want %d", len(got), got, len(want))
+			}
+			for i, w := range want {
+				if got[i].Job != w.job || got[i].Severity != Error || got[i].Message == "" {
+					t.Errorf("finding %d = %+v, want an error on %q", i, got[i], w.job)
+				}
+				assertFix(t, got[i], w.suggest, w.note)
 			}
 		})
 	}

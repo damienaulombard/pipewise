@@ -1,0 +1,15 @@
+stages: [test, deploy]
+test:
+  stage: test
+  image: alpine:3.20
+  script: [make test]
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+deploy:
+  stage: deploy
+  image: alpine:3.20
+  needs: [test]
+  script: [make deploy]
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH

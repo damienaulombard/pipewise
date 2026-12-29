@@ -126,7 +126,8 @@ Reading them never changes what `fetch` writes or its exit code.
 
 A job whose `only:` or `except:` comes from `extends`, whose `rules:` holds
 an anchor other jobs may use or a rule that sets more than `if:` (`variables:`, `when:`, ...),
-that another job of the file lists in its `needs:` or `dependencies:`, or
+that another job of the file lists in its `needs:` or `dependencies:` (for
+`rules:needs` and `!reference`, see [What it reports](#what-it-reports)), or
 that another job inherits (through `extends:`, a `<<:` merge or an alias of
 the job's anchor, or a `!reference` to the job or to its `rules:`, `only:`
 or `except:`), is left as it is, with the reason. In a file with
@@ -218,6 +219,21 @@ report (see [JSON output](#json-output)).
 pipewise only reports what it can prove from the configuration. What depends
 on things it cannot see (changed files, project variables, the name of a tag)
 is "maybe", and never counts towards `redundant-job` or `e2e-everywhere`.
+
+`redundant-job`, `e2e-everywhere` and `no-rules` print no fix when it would
+break another job. Their fix keeps the job on one event: if another job needs
+it on an event the fix drops, GitLab refuses to create that pipeline. The
+finding is still reported, with an explanation naming the jobs to change
+first. A job needs another one when it lists it in `needs:`, in the `needs:` of
+one of its rules (`rules:needs`, whichever rule matches) or in `dependencies:`.
+A `needs:` entry with `optional: true` does not count: GitLab then creates the
+pipeline without the job, so the fix is printed.
+
+`--fix` is stricter: it skips a `redundant-job` finding as soon as another job
+lists the reported one directly in `needs:` or `dependencies:`, on any event
+and even as optional. When the job is named only in a `rules:needs`, or in a
+list stored under another key that `needs:` or `dependencies:` takes with
+`!reference`, `--fix` skips it for this reason only if `lint` prints no fix.
 
 ## JSON output
 
