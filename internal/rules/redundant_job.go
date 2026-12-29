@@ -8,7 +8,7 @@ import (
 )
 
 // redundantJob reports a job that surely runs on more than one of the
-// events a commit meets: the merge request, the default branch, the tag.
+// events a change meets: the merge request, the default branch, the tag.
 //
 // Only "runs" verdicts count. A manual job does not run on its own, and a
 // "maybe" is not certain: this rule never reports a redundancy it cannot
@@ -47,7 +47,7 @@ func redundantMessage(job string, runs []eval.Event, phrases [3]string) string {
 	for i, ev := range runs {
 		where[i] = phrases[ev]
 	}
-	return fmt.Sprintf("Job %q runs %d times for the same commit: %s.", job, len(runs), joinAnd(where))
+	return fmt.Sprintf("Job %q runs on %d events: %s.", job, len(runs), joinAnd(where))
 }
 
 func (r redundantJob) Check(a *Analysis) []Finding {
@@ -67,8 +67,9 @@ func (r redundantJob) Check(a *Analysis) []Finding {
 			Line:     jr.Job.Line,
 			Message:  redundantMessage(jr.Job.Name, runs, eventPhrases),
 			Explanation: "With merged results pipelines and no direct pushes to the default branch, " +
-				"the merge request pipeline already tests the exact commit that lands on the default branch, " +
-				"and a tag only names that commit. Running the job again there cannot find anything new; " +
+				"the merge request pipeline already tests the same content that lands on the default branch, " +
+				"as long as the default branch has not moved since. A tag put on the resulting commit only names it. " +
+				"Under these conditions, running the job again cannot find anything new; " +
 				"it only costs runner time and delays the release.",
 			Suggestion: suggestion(jr.Job.Name, keepRules[runs[0]], jr.Job.Only != nil || jr.Job.Except != nil),
 		})
@@ -105,9 +106,10 @@ func (r redundantJob) checkWorkflow(jobs []eval.ActionsJobResult, defaultBranch 
 			Line:     jr.Job.Line,
 			Message:  redundantMessage(jr.Name, runs, actionsPhrases),
 			Explanation: "When pull requests must be up to date with the default branch before they merge, " +
-				"and nobody pushes to it directly, the pull request run already tests the exact commit " +
-				"that lands on the default branch, and a tag only names that commit. Running the job again " +
-				"there cannot find anything new; it only costs runner minutes and delays the release.",
+				"and nobody pushes to it directly, the pull request run already tests the same content " +
+				"that lands on the default branch, as long as the default branch has not moved since. " +
+				"A tag put on the resulting commit only names it. Under these conditions, running the job again " +
+				"cannot find anything new; it only costs runner minutes and delays the release.",
 			Suggestion: fix.String(),
 		})
 	}
