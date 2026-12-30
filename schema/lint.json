@@ -70,6 +70,7 @@
             "e2e-everywhere",
             "version-baked-at-build",
             "stages-without-needs",
+            "duplicate-pipeline",
             "parse-error",
             "unresolved-include",
             "unresolved-reference",

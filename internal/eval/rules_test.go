@@ -349,3 +349,120 @@ func TestTruthLogic(t *testing.T) {
 		}
 	}
 }
+
+// TestBranchWithMR covers the verdict on a push to a branch other than the
+// default one, with an open merge request: internal, next to the three
+// reported events.
+func TestBranchWithMR(t *testing.T) {
+	workflow := func(rules, body string) string {
+		return "workflow:\n  rules:\n" + rules + job(body)
+	}
+	const always = "  rules: [{when: on_success}]\n"
+	tests := []struct {
+		name string
+		yaml string
+		want Verdict
+	}{
+		// rules
+		{"branches but the default one", job(`  rules:
+    - if: $CI_COMMIT_BRANCH && $CI_COMMIT_BRANCH != $CI_DEFAULT_BRANCH
+`), R},
+		{"branches but the default one, by name", job(`  rules:
+    - if: '"main" != $CI_COMMIT_REF_NAME'
+`), R},
+		{"default branch", job("  rules: [{if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH}]\n"), S},
+		{"another branch by name", job("  rules: [{if: $CI_COMMIT_BRANCH == \"develop\"}]\n"), X},
+		{"merge requests", job("  rules: [{if: $CI_PIPELINE_SOURCE == \"merge_request_event\"}]\n"), S},
+		{"pushes", job("  rules: [{if: $CI_PIPELINE_SOURCE == \"push\"}]\n"), R},
+		{"tags", job("  rules: [{if: $CI_COMMIT_TAG}]\n"), S},
+		{"slug of the branch", job("  rules: [{if: $CI_COMMIT_REF_SLUG}]\n"), X},
+		{"manual", job("  rules: [{when: manual}]\n"), M},
+		{"changes", job("  rules: [{changes: [go.mod]}]\n"), X},
+
+		// only and except
+		{"no rules", job(""), R},
+		{"only branches", job("  only: [branches]\n"), R},
+		{"only push", job("  only: [push]\n"), R},
+		{"only pushes", job("  only: [pushes]\n"), R},
+		{"only tags", job("  only: [tags]\n"), S},
+		{"only merge requests", job("  only: [merge_requests]\n"), S},
+		{"only another source", job("  only: [schedules]\n"), S},
+		{"only the default branch", job("  only: [main]\n"), S},
+		{"only the default branch of a project", job("  only: [main@group/app]\n"), S},
+		{"only another name", job("  only: [develop]\n"), X},
+		{"only a pattern", job("  only: [/^feat/]\n"), X},
+		{"only a pattern of the default branch", job("  only: [/^main$/]\n"), X},
+		{"except the default branch", job("  except: [main]\n"), R},
+		{"except branches", job("  except: [branches]\n"), S},
+		{"only branches, with changes", job("  only: {refs: [branches], changes: [go.mod]}\n"), X},
+
+		// workflow: rules
+		{"workflow without branches", workflow("    - if: $CI_PIPELINE_SOURCE == \"merge_request_event\"\n", always), S},
+		{"workflow with branches", workflow("    - if: $CI_COMMIT_BRANCH\n", always), R},
+		{"workflow with some branches", workflow("    - if: $CI_COMMIT_BRANCH =~ /^feat/\n", always), X},
+		{"workflow without branches that have a merge request", workflow(`    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never
+    - if: $CI_COMMIT_BRANCH || $CI_COMMIT_TAG
+`, always), S},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := evaluate(t, tt.yaml, Options{}).Jobs[0].BranchWithMR; got != tt.want {
+				t.Errorf("verdict = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestBranchWithMRSetting: "Skip branch pipelines for merge requests" leaves
+// no branch pipeline when it is on, and changes nothing when it is off or
+// not known.
+func TestBranchWithMRSetting(t *testing.T) {
+	for setting, want := range map[Truth]Verdict{True: S, False: R, Unknown: R} {
+		for _, body := range []string{"", "  rules: [{when: on_success}]\n", "  only: [branches]\n"} {
+			res := evaluate(t, job(body), Options{SkipBranchPipelinesForMRs: setting})
+			if got := res.Jobs[0].BranchWithMR; got != want {
+				t.Errorf("setting %v, job %q: verdict = %v, want %v", setting, body, got, want)
+			}
+		}
+	}
+}
+
+// TestBranchWithMRProblems: an expression only that push reaches is not
+// reported, since the findings of the three events must not change.
+func TestBranchWithMRProblems(t *testing.T) {
+	res := evaluate(t, `workflow:
+  rules:
+    - if: $CI_COMMIT_TAG || $CI_MERGE_REQUEST_IID || $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $WORKFLOW ==
+    - when: always
+job:
+  script: [x]
+  rules:
+    - if: $CI_COMMIT_TAG || $CI_MERGE_REQUEST_IID || $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $JOB ==
+    - when: on_success
+`, Options{})
+	if len(res.Problems) != 0 {
+		t.Errorf("problems = %+v, want none", res.Problems)
+	}
+	if got := res.Jobs[0].BranchWithMR; got != Runs {
+		t.Errorf("verdict = %v, want runs: the invalid expressions count as false", got)
+	}
+}
+
+// TestBranchWithMRNotes checks what the evaluator notes as unknown when the
+// name of the branch decides.
+func TestBranchWithMRNotes(t *testing.T) {
+	ctx := NewContext(branchWithMR, "main")
+	e := &evaluator{exprs: map[string]*Expr{}, reported: map[string]bool{}}
+	if got := e.cond(`$CI_COMMIT_BRANCH == "develop"`, "job", 1, ctx); got != Unknown {
+		t.Errorf("cond = %v, want unknown", got)
+	}
+	if got := refMatches("develop", ctx, e); got != Unknown {
+		t.Errorf("refMatches = %v, want unknown", got)
+	}
+	if got, want := strings.Join(e.notes, ", "), "$CI_COMMIT_BRANCH, the branch's name"; got != want {
+		t.Errorf("notes = %s, want %s", got, want)
+	}
+}

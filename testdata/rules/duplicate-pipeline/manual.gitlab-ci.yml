@@ -1,0 +1,18 @@
+test:
+  script: [make test]
+  rules:
+    - when: manual
+
+# Manual in one of the two pipelines.
+deploy:
+  script: [make deploy]
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      when: manual
+    - when: on_success
+
+review:
+  script: [make review]
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - when: manual

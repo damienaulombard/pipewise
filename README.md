@@ -205,6 +205,7 @@ workflow).
 | `e2e-everywhere` | warning | an end-to-end job (name or stage containing `e2e`, `end-to-end`, `acceptance`, `cypress`, `playwright` or `selenium`) surely runs on two or more events |
 | `version-baked-at-build` | warning | a build job (`docker build`, `buildx`, kaniko, buildah, podman, or stage `build`) reads `CI_COMMIT_TAG`, directly or through `variables:` |
 | `stages-without-needs` | info | in a pipeline with two stages or more (not counting `.pre` and `.post`), jobs after the first stage declare no `needs:`; reported once, listing them |
+| `duplicate-pipeline` | warning | jobs surely run in both the branch pipeline and the merge request pipeline of one push to a branch with an open merge request; reported once, listing them |
 
 Problems reading the configuration are findings too: `parse-error` (error),
 `unresolved-include` and `unresolved-reference` (warning) for GitLab CI;
@@ -216,9 +217,15 @@ Actions.
 Rule ids are stable: they are part of pipewise's interface, like the JSON
 report (see [JSON output](#json-output)).
 
-pipewise only reports what it can prove from the configuration. What depends
-on things it cannot see (changed files, project variables, the name of a tag)
-is "maybe", and never counts towards `redundant-job` or `e2e-everywhere`.
+pipewise only reports what it can prove from the configuration, with one
+exception: `duplicate-pipeline` also reports when
+`--skip-branch-pipelines-for-mrs` is `unknown`, the default, since pipewise
+does not read that project setting. When the setting is on, GitLab creates no
+branch pipeline for an open merge request and the rule does not apply: pass
+`--skip-branch-pipelines-for-mrs true`. What depends on things it cannot see
+(changed files, project variables, the name of a tag or of a branch other than
+the default one) is "maybe", and never counts towards `redundant-job`,
+`e2e-everywhere` or `duplicate-pipeline`.
 
 `redundant-job`, `e2e-everywhere` and `no-rules` print no fix when it would
 break another job. Their fix keeps the job on one event: if another job needs

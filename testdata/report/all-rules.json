@@ -116,6 +116,14 @@
       "message": "Build job \"build\" reads CI_COMMIT_TAG in its script, so the tag pipeline builds an artifact that no merge request tested.",
       "explanation": "The merge request pipeline tested an artifact built without the tag; the tag pipeline builds a new one and ships it untested. Build once with the commit SHA, then on the tag only retag or promote that artifact, and inject the version at deploy time.",
       "suggestion": "build:\n  # build with the commit SHA, never the tag\n  script:\n    - docker build -t $CI_REGISTRY_IMAGE:$CI_COMMIT_SHA .\nretag:\n  stage: deploy\n  script:\n    - docker buildx imagetools create -t $CI_REGISTRY_IMAGE:$CI_COMMIT_TAG $CI_REGISTRY_IMAGE:$CI_COMMIT_SHA\n  rules:\n    - if: $CI_COMMIT_TAG\n"
+    },
+    {
+      "rule": "duplicate-pipeline",
+      "severity": "warning",
+      "line": 48,
+      "message": "Job \"docs\" runs twice for the same push to a branch with an open merge request: in the branch pipeline and in the merge request pipeline.",
+      "explanation": "When a branch has an open merge request, one push to it creates two pipelines, one for the branch and one for the merge request, and a job in both takes runner time twice. With the suggested block, a branch without a merge request gets no pipeline; to keep one there, exclude branch pipelines instead with a rule `if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS` and `when: never`. Adding workflow: rules: removes GitLab's default only: [branches, tags], so jobs without rules or only will also run in merge request pipelines. This finding does not apply when the project setting \"Skip branch pipelines for merge requests\" is on, which pipewise cannot see: pass --skip-branch-pipelines-for-mrs true to say so.",
+      "suggestion": "workflow:\n  rules:\n    - if: $CI_PIPELINE_SOURCE == \"merge_request_event\"\n    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH\n    - if: $CI_COMMIT_TAG\n"
     }
   ],
   "jobs": [
@@ -163,11 +171,20 @@
         "default_branch": "skipped",
         "tag": "runs"
       }
+    },
+    {
+      "name": "docs",
+      "line": 48,
+      "verdicts": {
+        "merge_request": "runs",
+        "default_branch": "skipped",
+        "tag": "skipped"
+      }
     }
   ],
   "summary": {
     "error": 2,
-    "warning": 5,
+    "warning": 6,
     "info": 6
   }
 }

@@ -1,0 +1,7 @@
+workflow:
+  name: checks
+
+test:
+  script: [make test]
+  rules:
+    - when: on_success

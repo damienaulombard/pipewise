@@ -67,7 +67,7 @@ type Rule interface {
 
 // All returns every rule, in a stable order.
 func All() []Rule {
-	return []Rule{redundantJob{}, noRules{}, missingInterruptible{}, floatingImage{}, artifactsNoExpiry{}, noCache{}, e2eEverywhere{}, versionBakedAtBuild{}, stagesWithoutNeeds{}}
+	return []Rule{redundantJob{}, noRules{}, missingInterruptible{}, floatingImage{}, artifactsNoExpiry{}, noCache{}, e2eEverywhere{}, versionBakedAtBuild{}, stagesWithoutNeeds{}, duplicatePipeline{}}
 }
 
 // ReportSchema is the version of the shape of the JSON reports (lint and

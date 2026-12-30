@@ -12,6 +12,8 @@ type mapEnv struct {
 	vars    map[string]string
 	present map[string]bool
 	unknown map[string]bool
+	// other holds, by variable, the one value it is known not to have.
+	other map[string]string
 }
 
 func (e mapEnv) Lookup(name string) (string, VarState) {
@@ -20,6 +22,9 @@ func (e mapEnv) Lookup(name string) (string, VarState) {
 	}
 	if e.present[name] {
 		return "", DefinedUnknown
+	}
+	if v, ok := e.other[name]; ok {
+		return v, DefinedOther
 	}
 	if v, ok := e.vars[name]; ok {
 		return v, Defined
@@ -42,6 +47,7 @@ var testEnv = mapEnv{
 	},
 	present: map[string]bool{"TAG": true, "OTHER_TAG": true},
 	unknown: map[string]bool{"PROJ": true},
+	other:   map[string]string{"FEATURE": "main"},
 }
 
 func TestEval(t *testing.T) {
@@ -209,6 +215,69 @@ func TestEval(t *testing.T) {
 				t.Errorf("Eval = %v, want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+// TestEvalDefinedOther covers a variable of unknown value known to differ
+// from one string: $FEATURE is any non-empty string but "main", the value of
+// $BRANCH.
+func TestEvalDefinedOther(t *testing.T) {
+	tests := []struct {
+		expr string
+		want Truth
+	}{
+		{`$FEATURE`, True},
+		{`!$FEATURE`, False},
+
+		// The excluded value, on either side, from a variable or a literal.
+		{`$FEATURE == $BRANCH`, False},
+		{`$BRANCH == $FEATURE`, False},
+		{`$FEATURE != $BRANCH`, True},
+		{`$BRANCH != $FEATURE`, True},
+		{`$FEATURE == "main"`, False},
+		{`"main" == $FEATURE`, False},
+		{`$FEATURE != "main"`, True},
+		{`"main" != $FEATURE`, True},
+
+		// What no non-empty string can equal.
+		{`$FEATURE == ""`, False},
+		{`$FEATURE != ""`, True},
+		{`$FEATURE == null`, False},
+		{`null != $FEATURE`, True},
+		{`$FEATURE == $UNDEF`, False},
+
+		// Anything else is unknown.
+		{`$FEATURE == "develop"`, Unknown},
+		{`"develop" != $FEATURE`, Unknown},
+		{`$FEATURE == "mai"`, Unknown},
+		{`$FEATURE == true`, Unknown},
+		{`$FEATURE == $FEATURE`, Unknown},
+		{`$FEATURE == $TAG`, Unknown},
+		{`$TAG != $FEATURE`, Unknown},
+		{`$FEATURE == $PROJ`, Unknown},
+		{`$PROJ != $FEATURE`, Unknown},
+		{`$FEATURE =~ /^feat/`, Unknown},
+		{`$FEATURE =~ /^main$/`, Unknown},
+		{`$FEATURE !~ /^main$/`, Unknown},
+		{`$FEATURE =~ $BRANCH`, Unknown},
+
+		// The exclusion goes through && and ||, which return an operand.
+		{`$FEATURE && $FEATURE != $BRANCH`, True},
+		{`$FEATURE == $BRANCH || $UNDEF`, False},
+		{`$FEATURE != "develop" && $BRANCH`, Unknown},
+		{`$FEATURE == $BRANCH && $PROJ`, False},
+		{`$FEATURE != $BRANCH || $PROJ`, True},
+		{`($UNDEF || $FEATURE) == $BRANCH`, False},
+	}
+	for _, tt := range tests {
+		x, err := ParseExpr(tt.expr)
+		if err != nil {
+			t.Errorf("ParseExpr(%s): %v", tt.expr, err)
+			continue
+		}
+		if got, err := x.Eval(testEnv); err != nil || got != tt.want {
+			t.Errorf("%s = %v, %v; want %v", tt.expr, got, err, tt.want)
+		}
 	}
 }
 

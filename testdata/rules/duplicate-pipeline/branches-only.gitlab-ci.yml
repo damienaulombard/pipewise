@@ -1,0 +1,7 @@
+test:
+  script: [make test]
+  only: [branches]
+
+# GitLab's default only: [branches, tags].
+lint:
+  script: [make lint]

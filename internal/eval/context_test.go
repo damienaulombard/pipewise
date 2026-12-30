@@ -43,6 +43,20 @@ func TestContextLookup(t *testing.T) {
 			"CI_MERGE_REQUEST_IID":   {"", Undefined},
 			"CI_DEFAULT_BRANCH":      {"trunk", Defined},
 		}},
+		// The branch names are only known not to be the default branch's.
+		{branchWithMR, map[string]want{
+			"CI_PIPELINE_SOURCE":                  {"push", Defined},
+			"CI_DEFAULT_BRANCH":                   {"trunk", Defined},
+			"CI_COMMIT_BRANCH":                    {"trunk", DefinedOther},
+			"CI_COMMIT_REF_NAME":                  {"trunk", DefinedOther},
+			"CI_OPEN_MERGE_REQUESTS":              {"", DefinedUnknown},
+			"CI_COMMIT_TAG":                       {"", Undefined},
+			"CI_MERGE_REQUEST_IID":                {"", Undefined},
+			"CI_MERGE_REQUEST_SOURCE_BRANCH_NAME": {"", Undefined},
+			"CI_EXTERNAL_PULL_REQUEST_IID":        {"", Undefined},
+			"CI_COMMIT_REF_SLUG":                  {"", UnknownValue},
+			"DEPLOY_ENABLED":                      {"", UnknownValue},
+		}},
 	}
 	for _, tt := range tests {
 		ctx := NewContext(tt.event, "trunk")
@@ -56,7 +70,7 @@ func TestContextLookup(t *testing.T) {
 }
 
 func TestEventString(t *testing.T) {
-	for ev, want := range map[Event]string{MergeRequest: "merge request", DefaultBranch: "default branch", Tag: "tag"} {
+	for ev, want := range map[Event]string{MergeRequest: "merge request", DefaultBranch: "default branch", Tag: "tag", branchWithMR: "branch with an open merge request"} {
 		if got := ev.String(); got != want {
 			t.Errorf("Event(%d).String() = %q, want %q", ev, got, want)
 		}

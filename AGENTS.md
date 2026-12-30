@@ -31,7 +31,24 @@ The three simulated events, with the predefined variables they set
 Each job gets a verdict per event: `runs`, `skipped`, `manual` or `maybe`.
 `maybe` covers what the configuration alone cannot decide (`changes:`,
 `exists:`, a variable pipewise cannot know) and never counts towards
-`redundant-job`: pipewise only reports what it can prove.
+`redundant-job` or `duplicate-pipeline`: pipewise only reports what it can prove.
+
+A fourth context, `branchWithMR` in `internal/eval/context.go`, is internal: a
+push to a branch other than the default one, with an open merge request. Only
+`duplicate-pipeline` reads its verdict (`JobResult.BranchWithMR`), next to the
+merge request's. It sets `CI_PIPELINE_SOURCE=push`, `CI_COMMIT_BRANCH` and
+`CI_COMMIT_REF_NAME` (value unknown, but known to differ from the default
+branch: `DefinedOther`) and `CI_OPEN_MERGE_REQUESTS` (value unknown);
+`CI_COMMIT_TAG` and `CI_MERGE_REQUEST_*` are undefined. It is not in `Events`,
+nor in the reports, `explain` or the Go package: schema 1 is frozen with three
+events, and a fourth would need a major version. An expression only this
+context reaches is not reported as a problem.
+
+`duplicate-pipeline` is the one exception to "only reports what it can prove":
+it also reports when `--skip-branch-pipelines-for-mrs` is `unknown`, the
+default, though that project setting, when on, suppresses the branch pipeline.
+With `true`, the context's verdicts are all `skipped` and the rule reports
+nothing.
 
 Handled without failing: `trigger:` jobs and child pipelines are ignored;
 unresolved `include:` and `extends` parents defined in an included file are
