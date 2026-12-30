@@ -1,7 +1,8 @@
 name: Release
 
 # The main pipeline publishes, it does not test again: the pull request
-# already tested the commit that lands on main.
+# already tested the same content that lands on main, as long as main has not
+# moved since.
 #
 # release-please keeps one release pull request up to date from the commits
 # on main. Merging it is the decision to release: it creates a draft GitHub

@@ -99,8 +99,9 @@ keeps the first event it runs on, with the `rules:` the finding suggests. Its
 own `rules:` is replaced, its `only:` and `except:` are removed, and a job
 without them (a `rules:` from `extends` included) gets its own `rules:` as
 its first key. Dropping the other runs is only safe when the merge request
-pipeline tests the commit that lands on the default branch, so this fix is
-written only when you state both project settings:
+pipeline tests the same content that lands on the default branch, as long as
+the default branch has not moved since, so this fix is written only when you
+state both project settings:
 
 ```sh
 pipewise lint --fix --merged-results-pipelines true --protected-default-branch true .gitlab-ci.yml
