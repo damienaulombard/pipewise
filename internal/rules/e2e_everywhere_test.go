@@ -17,19 +17,19 @@ func TestE2EEverywhere(t *testing.T) {
 	}{
 		{
 			fixture: "name",
-			message: `Job "test:e2e" is an end-to-end suite and runs 2 times for the same commit: ` +
+			message: `Job "test:e2e" is an end-to-end suite and runs on 2 events: ` +
 				`on the merge request and on the default branch.`,
 			suggest: "test:e2e:\n  rules:\n    - if: $CI_PIPELINE_SOURCE == \"merge_request_event\"\n",
 		},
 		{
 			fixture: "stage",
-			message: `Job "browser" is an end-to-end suite and runs 3 times for the same commit: ` +
+			message: `Job "browser" is an end-to-end suite and runs on 3 events: ` +
 				`on the merge request, on the default branch and on the tag.`,
 			suggest: "browser:\n  rules:\n    - if: $CI_PIPELINE_SOURCE == \"merge_request_event\"\n",
 		},
 		{
 			fixture: "case",
-			message: `Job "Playwright" is an end-to-end suite and runs 2 times for the same commit: ` +
+			message: `Job "Playwright" is an end-to-end suite and runs on 2 events: ` +
 				`on the default branch and on the tag.`,
 			suggest: "Playwright:\n  # replaces only: and except:, which cannot be used with rules:\n" +
 				"  rules:\n    - if: $CI_PIPELINE_SOURCE == \"merge_request_event\"\n",
@@ -69,6 +69,37 @@ func TestE2EEverywhereWithRedundantJob(t *testing.T) {
 	findings := analyze("e2e:\n  script: [x]\n  rules:\n    - when: on_success\n")
 	if len(only(findings, "e2e-everywhere")) != 1 || len(only(findings, "redundant-job")) != 1 {
 		t.Errorf("findings = %+v", findings)
+	}
+}
+
+// The fix keeps the merge request only: it is withheld when a job needs the
+// suite on another event, also when redundant-job reports the same job.
+func TestE2EEverywhereNeeded(t *testing.T) {
+	const onMergeRequest = "e2e:\n  rules:\n    - if: $CI_PIPELINE_SOURCE == \"merge_request_event\"\n"
+	const onDefaultBranch = "e2e:\n  rules:\n    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH\n"
+	withheld := noFix("e2e", "deploy")
+	tests := []struct {
+		fixture                                              string
+		e2eSuggest, e2eNote, redundantSuggest, redundantNote string
+	}{
+		{"needed", "", withheld, "", withheld},
+		{"needed-optional", onMergeRequest, "", onMergeRequest, ""},
+		{"needed-default-branch", "", withheld, onDefaultBranch, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.fixture, func(t *testing.T) {
+			data, err := os.ReadFile(filepath.Join("..", "..", "testdata", "rules", "e2e-everywhere", tt.fixture+".gitlab-ci.yml"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			findings := analyze(string(data))
+			e2e, redundant := only(findings, "e2e-everywhere"), only(findings, "redundant-job")
+			if len(e2e) != 1 || len(redundant) != 1 || e2e[0].Job != "e2e" || redundant[0].Job != "e2e" {
+				t.Fatalf("e2e-everywhere %+v\nredundant-job %+v\nwant one finding each, on e2e", e2e, redundant)
+			}
+			assertFix(t, e2e[0], tt.e2eSuggest, tt.e2eNote)
+			assertFix(t, redundant[0], tt.redundantSuggest, tt.redundantNote)
+		})
 	}
 }
 

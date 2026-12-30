@@ -1,6 +1,10 @@
 package rules
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/damienaulombard/pipewise/internal/eval"
+)
 
 // noRules reports a job with no rules, only or except: GitLab's defaults
 // decide where it runs, and those defaults change with configuration the
@@ -11,11 +15,12 @@ func (noRules) ID() string { return "no-rules" }
 
 func (r noRules) Check(a *Analysis) []Finding {
 	var out []Finding
-	for _, j := range a.Pipeline.Jobs {
+	for _, jr := range a.Result.Jobs {
+		j := jr.Job
 		if j.Trigger || j.HasRules || j.Only != nil || j.Except != nil {
 			continue
 		}
-		out = append(out, Finding{
+		out = append(out, unlessNeeded(neededBy(a.Result.Jobs, jr, eval.MergeRequest), Finding{
 			Rule:     r.ID(),
 			Severity: Warning,
 			Job:      j.Name,
@@ -25,8 +30,8 @@ func (r noRules) Check(a *Analysis) []Finding {
 				"or with the project setting that skips branch pipelines for merge requests, " +
 				"it runs in every pipeline instead, merge requests included. " +
 				"Either way it rarely runs only where it is needed.",
-			Suggestion: suggestion(j.Name, keepRules[0], false),
-		})
+			Suggestion: suggestion(j.Name, keepRules[eval.MergeRequest], false),
+		}))
 	}
 	return out
 }

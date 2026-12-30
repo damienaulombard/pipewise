@@ -1,0 +1,14 @@
+# test may be on the tag, where deploy needs it.
+test:
+  script: [make test]
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_TAG
+      exists: [go.mod]
+
+deploy:
+  script: [make deploy]
+  needs: [test]
+  rules:
+    - if: $CI_COMMIT_TAG

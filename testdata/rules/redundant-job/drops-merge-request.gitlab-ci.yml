@@ -1,0 +1,15 @@
+# test keeps the default branch, the first event it surely runs on: the fix
+# would drop the merge request, where test is manual and review needs it.
+test:
+  script: [make test]
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      when: manual
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_TAG
+
+review:
+  script: [make review]
+  needs: [test]
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"

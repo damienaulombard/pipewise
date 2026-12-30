@@ -2,10 +2,10 @@ package eval
 
 import "strings"
 
-// Event is one of the three pipelines a commit meets on its way to a release.
+// Event is one of the three pipelines a change meets on its way to a release.
 type Event int
 
-// The events pipewise simulates, in the order a commit meets them.
+// The events pipewise simulates, in the order a change meets them.
 const (
 	// MergeRequest is the merge request pipeline, targeting the default branch.
 	MergeRequest Event = iota

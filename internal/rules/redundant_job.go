@@ -2,13 +2,15 @@ package rules
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
+	"github.com/damienaulombard/pipewise/internal/config"
 	"github.com/damienaulombard/pipewise/internal/eval"
 )
 
 // redundantJob reports a job that surely runs on more than one of the
-// events a commit meets: the merge request, the default branch, the tag.
+// events a change meets: the merge request, the default branch, the tag.
 //
 // Only "runs" verdicts count. A manual job does not run on its own, and a
 // "maybe" is not certain: this rule never reports a redundancy it cannot
@@ -47,7 +49,7 @@ func redundantMessage(job string, runs []eval.Event, phrases [3]string) string {
 	for i, ev := range runs {
 		where[i] = phrases[ev]
 	}
-	return fmt.Sprintf("Job %q runs %d times for the same commit: %s.", job, len(runs), joinAnd(where))
+	return fmt.Sprintf("Job %q runs on %d events: %s.", job, len(runs), joinAnd(where))
 }
 
 func (r redundantJob) Check(a *Analysis) []Finding {
@@ -60,18 +62,19 @@ func (r redundantJob) Check(a *Analysis) []Finding {
 		if len(runs) < 2 {
 			continue
 		}
-		out = append(out, Finding{
+		out = append(out, unlessNeeded(RedundantNeededBy(a.Result.Jobs, jr), Finding{
 			Rule:     r.ID(),
 			Severity: Error,
 			Job:      jr.Job.Name,
 			Line:     jr.Job.Line,
 			Message:  redundantMessage(jr.Job.Name, runs, eventPhrases),
 			Explanation: "With merged results pipelines and no direct pushes to the default branch, " +
-				"the merge request pipeline already tests the exact commit that lands on the default branch, " +
-				"and a tag only names that commit. Running the job again there cannot find anything new; " +
+				"the merge request pipeline already tests the same content that lands on the default branch, " +
+				"as long as the default branch has not moved since. A tag put on the resulting commit only names it. " +
+				"Under these conditions, running the job again cannot find anything new; " +
 				"it only costs runner time and delays the release.",
 			Suggestion: suggestion(jr.Job.Name, keepRules[runs[0]], jr.Job.Only != nil || jr.Job.Except != nil),
-		})
+		}))
 	}
 	return out
 }
@@ -105,9 +108,10 @@ func (r redundantJob) checkWorkflow(jobs []eval.ActionsJobResult, defaultBranch 
 			Line:     jr.Job.Line,
 			Message:  redundantMessage(jr.Name, runs, actionsPhrases),
 			Explanation: "When pull requests must be up to date with the default branch before they merge, " +
-				"and nobody pushes to it directly, the pull request run already tests the exact commit " +
-				"that lands on the default branch, and a tag only names that commit. Running the job again " +
-				"there cannot find anything new; it only costs runner minutes and delays the release.",
+				"and nobody pushes to it directly, the pull request run already tests the same content " +
+				"that lands on the default branch, as long as the default branch has not moved since. " +
+				"A tag put on the resulting commit only names it. Under these conditions, running the job again " +
+				"cannot find anything new; it only costs runner minutes and delays the release.",
 			Suggestion: fix.String(),
 		})
 	}
@@ -124,6 +128,67 @@ func RedundantCondition(jr eval.JobResult) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// RedundantNeededBy returns the jobs that make the redundant-job fix of jr
+// unsafe, as neededBy does, the kept event being the one of
+// RedundantCondition. It must surely run on one.
+func RedundantNeededBy(jobs []eval.JobResult, jr eval.JobResult) []string {
+	return neededBy(jobs, jr, surelyRuns(jr.Verdicts)[0])
+}
+
+// neededBy returns the names of the other jobs that keeping jr on the event
+// keep alone would break, in the order of jobs: those that need it and may be
+// in the pipeline of an event jr would be removed from. GitLab refuses to
+// create such a pipeline.
+func neededBy(jobs []eval.JobResult, jr eval.JobResult, keep eval.Event) []string {
+	var out []string
+	for _, other := range jobs {
+		name := other.Job.Name
+		// A key written twice in the file is listed twice.
+		if name == jr.Job.Name || slices.Contains(out, name) || !requires(other.Job, jr.Job.Name) {
+			continue
+		}
+		for _, ev := range eval.Events {
+			if ev != keep && jr.On(ev) != eval.Skipped && other.On(ev) != eval.Skipped {
+				out = append(out, name)
+				break
+			}
+		}
+	}
+	return out
+}
+
+// requires tells whether j cannot be in a pipeline without the job named
+// name: it lists it in dependencies:, or in needs: (its own or a rule's,
+// whichever rule matches) without optional: true.
+func requires(j *config.Job, name string) bool {
+	need := config.Need{Job: name}
+	return slices.Contains(j.Dependencies, name) || slices.Contains(j.NeededJobs, need) ||
+		slices.ContainsFunc(j.Rules, func(r config.Rule) bool { return slices.Contains(r.NeededJobs, need) })
+}
+
+// unlessNeeded returns f as it is when by, the jobs its fix would break, is
+// empty. Otherwise it returns f without the fix, and with an explanation that
+// names them.
+func unlessNeeded(by []string, f Finding) Finding {
+	if len(by) == 0 {
+		return f
+	}
+	names := make([]string, len(by))
+	for i, name := range by {
+		names[i] = fmt.Sprintf("%q", name)
+	}
+	who, list, they := names[0], "lists", "it"
+	if len(names) > 1 {
+		who, list, they = joinAnd(names), "list", "they"
+	}
+	f.Suggestion = ""
+	f.Explanation += fmt.Sprintf(" No fix is printed: it would remove %[1]q from a pipeline where %[2]s %[3]s it in "+
+		"needs: or dependencies:, and GitLab rejects a pipeline where a job needs one that is not in it. "+
+		"Change %[2]s first (if %[4]s can run without %[1]q, use needs: with optional: true), "+
+		"then keep %[1]q on one event.", f.Job, who, list, they)
+	return f
 }
 
 // suggestion keeps the job on one event. GitLab rejects rules next to

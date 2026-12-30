@@ -8,7 +8,7 @@ import (
 )
 
 // e2eEverywhere reports an end-to-end job that surely runs on more than one
-// of the events a commit meets. A job is an end-to-end job when its name or
+// of the events a change meets. A job is an end-to-end job when its name or
 // stage contains one of e2eWords, whatever the case. As for redundant-job,
 // only "runs" verdicts count, never "manual" or "maybe".
 type e2eEverywhere struct{}
@@ -43,19 +43,20 @@ func (r e2eEverywhere) Check(a *Analysis) []Finding {
 		if len(where) < 2 {
 			continue
 		}
-		out = append(out, Finding{
+		out = append(out, unlessNeeded(neededBy(a.Result.Jobs, jr, eval.MergeRequest), Finding{
 			Rule:     r.ID(),
 			Severity: Warning,
 			Job:      j.Name,
 			Line:     j.Line,
-			Message: fmt.Sprintf("Job %q is an end-to-end suite and runs %d times for the same commit: %s.",
+			Message: fmt.Sprintf("Job %q is an end-to-end suite and runs on %d events: %s.",
 				j.Name, len(where), joinAnd(where)),
-			Explanation: "End-to-end suites are usually the slowest jobs of a pipeline, and on the same commit " +
-				"they give the same answer on every event: each extra run adds their full duration to the pipeline. " +
+			Explanation: "End-to-end suites are usually the slowest jobs of a pipeline: " +
+				"each extra run adds their full duration to it. " +
+				"When the events test the same content, the extra runs give no new answer. " +
 				"Run the suite once, on the merge request, where it can still stop the merge; " +
 				"if it is too slow for merge requests, run it on the default branch only.",
 			Suggestion: suggestion(j.Name, keepRules[eval.MergeRequest], j.Only != nil || j.Except != nil),
-		})
+		}))
 	}
 	return out
 }

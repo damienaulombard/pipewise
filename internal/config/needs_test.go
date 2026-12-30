@@ -1,7 +1,9 @@
 package config
 
 import (
+	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -70,5 +72,86 @@ no-deps:
 		if g := (got{j.Needs, j.Dependencies}); !reflect.DeepEqual(g, want[j.Name]) {
 			t.Errorf("%s: got %+v, want %+v", j.Name, g, want[j.Name])
 		}
+	}
+}
+
+// needs: and rules:needs are read the same way: each form is checked in both.
+func TestParseNeededJobs(t *testing.T) {
+	const shared = `.lists:
+  tested: [test, {job: lint, optional: true}]
+  one: test
+`
+	tests := []struct {
+		name  string
+		needs string
+		want  []Need
+	}{
+		{"string", "[test]", []Need{{Job: "test"}}},
+		{"job", "[{job: test, artifacts: false}]", []Need{{Job: "test"}}},
+		{"optional", "[{job: test, optional: true}]", []Need{{Job: "test", Optional: true}}},
+		{"not optional", "[{job: test, optional: false}]", []Need{{Job: "test"}}},
+		{"both", "[{job: test, optional: true}, test]", []Need{{Job: "test", Optional: true}, {Job: "test"}}},
+		{"one mapping, not in a list", "{job: test}", []Need{{Job: "test"}}},
+		{"other pipeline", "[{pipeline: $UPSTREAM, job: test}, build]", []Need{{Job: "build"}}},
+		{"other project", "[{project: group/app, job: test, ref: main}, build]", []Need{{Job: "build"}}},
+		{"reference as the list", "!reference [.lists, tested]", []Need{{Job: "test"}, {Job: "lint", Optional: true}}},
+		{"reference in the list", "[build, !reference [.lists, tested]]", []Need{{Job: "build"}, {Job: "test"}, {Job: "lint", Optional: true}}},
+		{"reference to a name", "[!reference [.lists, one]]", []Need{{Job: "test"}}},
+		{"unresolved reference", "[!reference [.missing], build]", []Need{{Job: "build"}}},
+		{"malformed items", "[3, null, true, {}, {job: 3}, {job: [test]}, {optional: true}, build]", []Need{{Job: "build"}}},
+		{"malformed optional", `[{job: test, optional: "true"}]`, []Need{{Job: "test"}}},
+		{"empty", "[]", nil},
+		{"null", "", nil},
+		{"number", "3", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := Parse([]byte(shared +
+				".parent:\n  needs: " + tt.needs + "\n" +
+				".rules:\n  rules:\n    - when: always\n      needs: " + tt.needs + "\n" +
+				"own:\n  needs: " + tt.needs + "\n" +
+				"inherited:\n  extends: .parent\n" +
+				"rule:\n  rules:\n    - if: $A\n    - if: $B\n      needs: " + tt.needs + "\n" +
+				"inherited-rule:\n  extends: .rules\n" +
+				"referenced-rule:\n  rules:\n    - !reference [.rules, rules]\n"))
+			if len(p.Jobs) != 5 {
+				t.Fatalf("got %d jobs, problems %+v", len(p.Jobs), p.Problems)
+			}
+			for _, j := range p.Jobs {
+				job, rule := j.NeededJobs, []Need(nil)
+				for _, r := range j.Rules {
+					rule = append(rule, r.NeededJobs...)
+				}
+				if j.HasRules {
+					job, rule = rule, job
+				}
+				if !reflect.DeepEqual(job, tt.want) || rule != nil {
+					t.Errorf("%s: got %+v, want %+v; the other keyword got %+v, want none", j.Name, job, tt.want, rule)
+				}
+			}
+		})
+	}
+}
+
+func TestParseNoNeededJobs(t *testing.T) {
+	j := Parse([]byte("a:\n  script: [x]\n  rules: [{when: always}]\n")).Jobs[0]
+	if j.NeededJobs != nil || j.Rules[0].NeededJobs != nil {
+		t.Errorf("job needs %+v, rule needs %+v, want none", j.NeededJobs, j.Rules[0].NeededJobs)
+	}
+}
+
+// Lists of references to lists double at each level: the value of each
+// reference is read once, so that a small file cannot expand into millions of
+// needs. Only the two references to .l0 name a job.
+func TestParseNeededJobsOnce(t *testing.T) {
+	var b strings.Builder
+	b.WriteString(".l0:\n  l: [test]\n")
+	for i := 1; i <= 16; i++ {
+		fmt.Fprintf(&b, ".l%d:\n  l: [!reference [.l%d, l], !reference [.l%[2]d, l]]\n", i, i-1)
+	}
+	b.WriteString("a:\n  needs: !reference [.l16, l]\n")
+	got := Parse([]byte(b.String())).Jobs[0].NeededJobs
+	if len(got) != 2 || got[0] != (Need{Job: "test"}) {
+		t.Errorf("got %d needs, want test twice", len(got))
 	}
 }

@@ -3,20 +3,20 @@
 Find the GitLab CI jobs that run more often than they need to.
 
 Teams often run the same build, lint and test jobs several times for the same
-commit: on the merge request, again when it lands on `main`, and again when it
+change: on the merge request, again when it lands on `main`, and again when it
 is tagged. pipewise reads the pipeline configuration, works out which jobs run
 on each of those events, and tells you which ones are redundant and how to fix
 them.
 
 ```
 .gitlab-ci.yml:8: error redundant-job
-  Job "lint" runs 2 times for the same commit: on the default branch and on the
-  tag.
+  Job "lint" runs on 2 events: on the default branch and on the tag.
   why: With merged results pipelines and no direct pushes to the default branch,
-       the merge request pipeline already tests the exact commit that lands on
-       the default branch, and a tag only names that commit. Running the job
-       again there cannot find anything new; it only costs runner time and
-       delays the release.
+       the merge request pipeline already tests the same content that lands on
+       the default branch, as long as the default branch has not moved since. A
+       tag put on the resulting commit only names it. Under these conditions,
+       running the job again cannot find anything new; it only costs runner time
+       and delays the release.
   fix:
     lint:
       rules:
@@ -126,7 +126,8 @@ Reading them never changes what `fetch` writes or its exit code.
 
 A job whose `only:` or `except:` comes from `extends`, whose `rules:` holds
 an anchor other jobs may use or a rule that sets more than `if:` (`variables:`, `when:`, ...),
-that another job of the file lists in its `needs:` or `dependencies:`, or
+that another job of the file lists in its `needs:` or `dependencies:` (for
+`rules:needs` and `!reference`, see [What it reports](#what-it-reports)), or
 that another job inherits (through `extends:`, a `<<:` merge or an alias of
 the job's anchor, or a `!reference` to the job or to its `rules:`, `only:`
 or `except:`), is left as it is, with the reason. In a file with
@@ -226,6 +227,21 @@ branch pipeline for an open merge request and the rule does not apply: pass
 the default one) is "maybe", and never counts towards `redundant-job`,
 `e2e-everywhere` or `duplicate-pipeline`.
 
+`redundant-job`, `e2e-everywhere` and `no-rules` print no fix when it would
+break another job. Their fix keeps the job on one event: if another job needs
+it on an event the fix drops, GitLab refuses to create that pipeline. The
+finding is still reported, with an explanation naming the jobs to change
+first. A job needs another one when it lists it in `needs:`, in the `needs:` of
+one of its rules (`rules:needs`, whichever rule matches) or in `dependencies:`.
+A `needs:` entry with `optional: true` does not count: GitLab then creates the
+pipeline without the job, so the fix is printed.
+
+`--fix` is stricter: it skips a `redundant-job` finding as soon as another job
+lists the reported one directly in `needs:` or `dependencies:`, on any event
+and even as optional. When the job is named only in a `rules:needs`, or in a
+list stored under another key that `needs:` or `dependencies:` takes with
+`!reference`, `--fix` skips it for this reason only if `lint` prints no fix.
+
 ## JSON output
 
 `lint --format json` and `explain --format json` are meant for tools. Their
@@ -311,14 +327,15 @@ documentation and examples are on
 
 ## Why these rules
 
-CI observability tools measure durations, trends and flaky tests. None of
-them reads the configuration to see that a job runs three times for one
-commit, and proposes the fix. The rules follow from a few principles:
+CI observability tools measure durations, trends and flaky tests. None of them
+reads the configuration to see that a job runs three times for one change, and
+proposes the fix. The rules follow from a few principles:
 
 - **One stage validates.** With merged results pipelines and no direct pushes
-  to the default branch, the merge request pipeline tests exactly the commit
-  that lands on the default branch. Testing it again there, or on the tag,
-  cannot reveal anything new.
+  to the default branch, the merge request pipeline tests the same content
+  that lands on the default branch, as long as the default branch has not
+  moved since. Testing it again there, or on a tag put on the resulting
+  commit, cannot reveal anything new.
 - **A tag is a name, not new code.** The tag pipeline publishes and deploys;
   it does not validate again.
 - **Build once, deploy many.** Building more than once is a known delivery

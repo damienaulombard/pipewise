@@ -46,13 +46,13 @@
         - if: $CI_PIPELINE_SOURCE == "merge_request_event"
 
 .gitlab-ci.yml:8: error redundant-job
-  Job "lint" runs 2 times for the same commit: on the default branch and on the
-  tag.
+  Job "lint" runs on 2 events: on the default branch and on the tag.
   why: With merged results pipelines and no direct pushes to the default branch,
-       the merge request pipeline already tests the exact commit that lands on
-       the default branch, and a tag only names that commit. Running the job
-       again there cannot find anything new; it only costs runner time and
-       delays the release.
+       the merge request pipeline already tests the same content that lands on
+       the default branch, as long as the default branch has not moved since. A
+       tag put on the resulting commit only names it. Under these conditions,
+       running the job again cannot find anything new; it only costs runner time
+       and delays the release.
   fix:
     lint:
       rules:
@@ -115,26 +115,26 @@
        on it are reported as "maybe".
 
 .gitlab-ci.yml:26: warning e2e-everywhere
-  Job "e2e" is an end-to-end suite and runs 2 times for the same commit: on the
-  merge request and on the default branch.
-  why: End-to-end suites are usually the slowest jobs of a pipeline, and on the
-       same commit they give the same answer on every event: each extra run adds
-       their full duration to the pipeline. Run the suite once, on the merge
-       request, where it can still stop the merge; if it is too slow for merge
-       requests, run it on the default branch only.
+  Job "e2e" is an end-to-end suite and runs on 2 events: on the merge request
+  and on the default branch.
+  why: End-to-end suites are usually the slowest jobs of a pipeline: each extra
+       run adds their full duration to it. When the events test the same
+       content, the extra runs give no new answer. Run the suite once, on the
+       merge request, where it can still stop the merge; if it is too slow for
+       merge requests, run it on the default branch only.
   fix:
     e2e:
       rules:
         - if: $CI_PIPELINE_SOURCE == "merge_request_event"
 
 .gitlab-ci.yml:26: error redundant-job
-  Job "e2e" runs 2 times for the same commit: on the merge request and on the
-  default branch.
+  Job "e2e" runs on 2 events: on the merge request and on the default branch.
   why: With merged results pipelines and no direct pushes to the default branch,
-       the merge request pipeline already tests the exact commit that lands on
-       the default branch, and a tag only names that commit. Running the job
-       again there cannot find anything new; it only costs runner time and
-       delays the release.
+       the merge request pipeline already tests the same content that lands on
+       the default branch, as long as the default branch has not moved since. A
+       tag put on the resulting commit only names it. Under these conditions,
+       running the job again cannot find anything new; it only costs runner time
+       and delays the release.
   fix:
     e2e:
       rules:

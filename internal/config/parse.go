@@ -307,6 +307,7 @@ func (p *parser) toJob(e entry, m map[string]any, inherited map[string]bool) *Jo
 	_, j.Trigger = m["trigger"]
 	j.Variables = toVariables(m["variables"])
 	_, j.Needs = m["needs"]
+	j.NeededJobs = neededJobs(m["needs"], map[*any]bool{})
 	if deps, ok := m["dependencies"].([]any); ok {
 		j.Dependencies = make([]string, 0, len(deps))
 		for _, d := range deps {
@@ -317,6 +318,40 @@ func (p *parser) toJob(e entry, m map[string]any, inherited map[string]bool) *Jo
 	}
 	j.Extends = stringList(m["extends"])
 	return j
+}
+
+// neededJobs reads the jobs of this pipeline a `needs:` names, a job's or a
+// rule's: a list of names and of mappings with `job:`, or one of them alone.
+// Nested lists, which !reference produces, are flattened. A mapping with
+// `pipeline:` or `project:` is about another pipeline and is left out, as is
+// anything that names no job. read holds the lists already read, by their
+// first item: a reference resolves to one list wherever it is used, and
+// reading it again adds nothing.
+func neededJobs(v any, read map[*any]bool) []Need {
+	switch n := v.(type) {
+	case string:
+		return []Need{{Job: n}}
+	case map[string]any:
+		_, pipeline := n["pipeline"]
+		_, project := n["project"]
+		job, ok := n["job"].(string)
+		if pipeline || project || !ok {
+			return nil
+		}
+		optional, _ := n["optional"].(bool)
+		return []Need{{Job: job, Optional: optional}}
+	case []any:
+		if len(n) == 0 || read[&n[0]] {
+			return nil
+		}
+		read[&n[0]] = true
+		var out []Need
+		for _, item := range n {
+			out = append(out, neededJobs(item, read)...)
+		}
+		return out
+	}
+	return nil
 }
 
 // toVariables reads a `variables:` mapping by name. A variable written as a
@@ -410,6 +445,7 @@ func toRule(m map[string]any) Rule {
 	if b, ok := m["allow_failure"].(bool); ok {
 		r.AllowFailure = &b
 	}
+	r.NeededJobs = neededJobs(m["needs"], map[*any]bool{})
 	return r
 }
 
