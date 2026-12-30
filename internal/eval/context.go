@@ -11,7 +11,7 @@ const (
 	MergeRequest Event = iota
 	// DefaultBranch is the push of the merged commit to the default branch.
 	DefaultBranch
-	// Tag is the push of a tag on that commit.
+	// Tag is the push of a tag.
 	Tag
 	// branchWithMR is a push to a branch other than the default one, with an
 	// open merge request: the branch pipeline that duplicates the merge

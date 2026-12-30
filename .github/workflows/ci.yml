@@ -1,7 +1,8 @@
 name: CI
 
-# Pull requests only: the pull request already tests the commit that lands on
-# main, so running again on main or on a tag could not reveal anything new.
+# Pull requests only: the pull request already tests the same content that
+# lands on main, as long as main has not moved since. Under that condition,
+# running again on main or on a tag could not reveal anything new.
 on:
   pull_request:
 
