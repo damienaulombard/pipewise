@@ -26,8 +26,8 @@
       "severity": "error",
       "job": "test",
       "line": 2,
-      "message": "Job \"test\" runs 2 times for the same commit: on the merge request and on the default branch.",
-      "explanation": "With merged results pipelines and no direct pushes to the default branch, the merge request pipeline already tests the exact commit that lands on the default branch, and a tag only names that commit. Running the job again there cannot find anything new; it only costs runner time and delays the release. No fix is printed: it would remove \"test\" from a pipeline where \"deploy\" lists it in needs: or dependencies:, and GitLab rejects a pipeline where a job needs one that is not in it. Change \"deploy\" first (if it can run without \"test\", use needs: with optional: true), then keep \"test\" on one event.",
+      "message": "Job \"test\" runs on 2 events: on the merge request and on the default branch.",
+      "explanation": "With merged results pipelines and no direct pushes to the default branch, the merge request pipeline already tests the same content that lands on the default branch, as long as the default branch has not moved since. A tag put on the resulting commit only names it. Under these conditions, running the job again cannot find anything new; it only costs runner time and delays the release. No fix is printed: it would remove \"test\" from a pipeline where \"deploy\" lists it in needs: or dependencies:, and GitLab rejects a pipeline where a job needs one that is not in it. Change \"deploy\" first (if it can run without \"test\", use needs: with optional: true), then keep \"test\" on one event.",
       "suggestion": ""
     },
     {

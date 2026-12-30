@@ -1,23 +1,25 @@
 .github/workflows/report.yml:4: error redundant-job
-  Job "test" runs 3 times for the same commit: on the pull request, on the push
-  to the default branch and on the tag.
+  Job "test" runs on 3 events: on the pull request, on the push to the default
+  branch and on the tag.
   why: When pull requests must be up to date with the default branch before they
        merge, and nobody pushes to it directly, the pull request run already
-       tests the exact commit that lands on the default branch, and a tag only
-       names that commit. Running the job again there cannot find anything new;
-       it only costs runner minutes and delays the release.
+       tests the same content that lands on the default branch, as long as the
+       default branch has not moved since. A tag put on the resulting commit
+       only names it. Under these conditions, running the job again cannot find
+       anything new; it only costs runner minutes and delays the release.
   fix:
     test:
       if: github.event_name == 'pull_request'
 
 .github/workflows/reusable.yml:4: error redundant-job
-  Job "build/compile" runs 3 times for the same commit: on the pull request, on
-  the push to the default branch and on the tag.
+  Job "build/compile" runs on 3 events: on the pull request, on the push to the
+  default branch and on the tag.
   why: When pull requests must be up to date with the default branch before they
        merge, and nobody pushes to it directly, the pull request run already
-       tests the exact commit that lands on the default branch, and a tag only
-       names that commit. Running the job again there cannot find anything new;
-       it only costs runner minutes and delays the release.
+       tests the same content that lands on the default branch, as long as the
+       default branch has not moved since. A tag put on the resulting commit
+       only names it. Under these conditions, running the job again cannot find
+       anything new; it only costs runner minutes and delays the release.
   fix:
     compile:
       if: github.event_name == 'pull_request'

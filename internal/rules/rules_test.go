@@ -39,7 +39,7 @@ func TestRedundantJob(t *testing.T) {
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 `,
-			message: `Job "unit" runs 2 times for the same commit: on the merge request and on the default branch.`,
+			message: `Job "unit" runs on 2 events: on the merge request and on the default branch.`,
 			suggest: "unit:\n  rules:\n    - if: $CI_PIPELINE_SOURCE == \"merge_request_event\"\n",
 		},
 		{
@@ -49,7 +49,21 @@ func TestRedundantJob(t *testing.T) {
   rules:
     - when: on_success
 `,
-			message: `Job "unit" runs 3 times for the same commit: on the merge request, on the default branch and on the tag.`,
+			message: `Job "unit" runs on 3 events: on the merge request, on the default branch and on the tag.`,
+			suggest: "unit:\n  rules:\n    - if: $CI_PIPELINE_SOURCE == \"merge_request_event\"\n",
+		},
+		{
+			// A default branch pipeline can test another commit than the merge
+			// request did: the message states the events only.
+			name: "one rule per event",
+			yaml: `unit:
+  script: [go test ./...]
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH
+    - if: $CI_COMMIT_TAG
+`,
+			message: `Job "unit" runs on 3 events: on the merge request, on the default branch and on the tag.`,
 			suggest: "unit:\n  rules:\n    - if: $CI_PIPELINE_SOURCE == \"merge_request_event\"\n",
 		},
 		{
@@ -57,7 +71,7 @@ func TestRedundantJob(t *testing.T) {
 			// first event it runs on, the default branch.
 			name:    "default branch and tag, through only",
 			yaml:    "build:\n  script: [make]\n  only: [branches, tags]\n",
-			message: `Job "build" runs 2 times for the same commit: on the default branch and on the tag.`,
+			message: `Job "build" runs on 2 events: on the default branch and on the tag.`,
 			suggest: "build:\n  # replaces only: and except:, which cannot be used with rules:\n" +
 				"  rules:\n    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH\n",
 		},
