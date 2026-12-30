@@ -104,18 +104,18 @@ func TestRedundantActionsJob(t *testing.T) {
 		message, fix             string
 	}{
 		{"e2e.yml", "e2e", "main",
-			`Job "e2e" runs 3 times for the same commit: on the pull request, on the push to the default branch and on the tag.`,
+			`Job "e2e" runs on 3 events: on the pull request, on the push to the default branch and on the tag.`,
 			"e2e:\n  if: github.event_name == 'pull_request'\n"},
 		{"remote.yml", "local", "trunk",
-			`Job "local" runs 2 times for the same commit: on the push to the default branch and on the tag.`,
+			`Job "local" runs on 2 events: on the push to the default branch and on the tag.`,
 			"local:\n  if: github.ref == 'refs/heads/trunk'\n"},
 		// The fix names the job by its id in the file it is written in, and
 		// says how to keep an if: it already has.
 		{"needs.yml", "after-always", "main",
-			`Job "after-always" runs 3 times for the same commit: on the pull request, on the push to the default branch and on the tag.`,
+			`Job "after-always" runs on 3 events: on the pull request, on the push to the default branch and on the tag.`,
 			"after-always:\n  # replaces the current if:; keep its condition with &&\n  if: github.event_name == 'pull_request'\n"},
 		{"caller.yml", "build/compile", "main",
-			`Job "build/compile" runs 3 times for the same commit: on the pull request, on the push to the default branch and on the tag.`,
+			`Job "build/compile" runs on 3 events: on the pull request, on the push to the default branch and on the tag.`,
 			"compile:\n  if: github.event_name == 'pull_request'\n"},
 	}
 	for _, tt := range tests {

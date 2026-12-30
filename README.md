@@ -3,20 +3,20 @@
 Find the GitLab CI jobs that run more often than they need to.
 
 Teams often run the same build, lint and test jobs several times for the same
-commit: on the merge request, again when it lands on `main`, and again when it
+change: on the merge request, again when it lands on `main`, and again when it
 is tagged. pipewise reads the pipeline configuration, works out which jobs run
 on each of those events, and tells you which ones are redundant and how to fix
 them.
 
 ```
 .gitlab-ci.yml:8: error redundant-job
-  Job "lint" runs 2 times for the same commit: on the default branch and on the
-  tag.
+  Job "lint" runs on 2 events: on the default branch and on the tag.
   why: With merged results pipelines and no direct pushes to the default branch,
-       the merge request pipeline already tests the exact commit that lands on
-       the default branch, and a tag only names that commit. Running the job
-       again there cannot find anything new; it only costs runner time and
-       delays the release.
+       the merge request pipeline already tests the same content that lands on
+       the default branch, as long as the default branch has not moved since. A
+       tag put on the resulting commit only names it. Under these conditions,
+       running the job again cannot find anything new; it only costs runner time
+       and delays the release.
   fix:
     lint:
       rules:
@@ -304,14 +304,15 @@ documentation and examples are on
 
 ## Why these rules
 
-CI observability tools measure durations, trends and flaky tests. None of
-them reads the configuration to see that a job runs three times for one
-commit, and proposes the fix. The rules follow from a few principles:
+CI observability tools measure durations, trends and flaky tests. None of them
+reads the configuration to see that a job runs three times for one change, and
+proposes the fix. The rules follow from a few principles:
 
 - **One stage validates.** With merged results pipelines and no direct pushes
-  to the default branch, the merge request pipeline tests exactly the commit
-  that lands on the default branch. Testing it again there, or on the tag,
-  cannot reveal anything new.
+  to the default branch, the merge request pipeline tests the same content
+  that lands on the default branch, as long as the default branch has not
+  moved since. Testing it again there, or on a tag put on the resulting
+  commit, cannot reveal anything new.
 - **A tag is a name, not new code.** The tag pipeline publishes and deploys;
   it does not validate again.
 - **Build once, deploy many.** Building more than once is a known delivery

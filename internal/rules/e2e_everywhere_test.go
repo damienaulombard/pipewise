@@ -17,19 +17,19 @@ func TestE2EEverywhere(t *testing.T) {
 	}{
 		{
 			fixture: "name",
-			message: `Job "test:e2e" is an end-to-end suite and runs 2 times for the same commit: ` +
+			message: `Job "test:e2e" is an end-to-end suite and runs on 2 events: ` +
 				`on the merge request and on the default branch.`,
 			suggest: "test:e2e:\n  rules:\n    - if: $CI_PIPELINE_SOURCE == \"merge_request_event\"\n",
 		},
 		{
 			fixture: "stage",
-			message: `Job "browser" is an end-to-end suite and runs 3 times for the same commit: ` +
+			message: `Job "browser" is an end-to-end suite and runs on 3 events: ` +
 				`on the merge request, on the default branch and on the tag.`,
 			suggest: "browser:\n  rules:\n    - if: $CI_PIPELINE_SOURCE == \"merge_request_event\"\n",
 		},
 		{
 			fixture: "case",
-			message: `Job "Playwright" is an end-to-end suite and runs 2 times for the same commit: ` +
+			message: `Job "Playwright" is an end-to-end suite and runs on 2 events: ` +
 				`on the default branch and on the tag.`,
 			suggest: "Playwright:\n  # replaces only: and except:, which cannot be used with rules:\n" +
 				"  rules:\n    - if: $CI_PIPELINE_SOURCE == \"merge_request_event\"\n",
