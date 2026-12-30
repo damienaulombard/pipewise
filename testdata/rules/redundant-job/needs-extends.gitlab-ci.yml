@@ -1,0 +1,15 @@
+# deploy gets its needs: through extends.
+.deploy:
+  needs: [test]
+
+test:
+  script: [make test]
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+deploy:
+  script: [make deploy]
+  extends: .deploy
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH

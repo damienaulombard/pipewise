@@ -1,0 +1,18 @@
+# A !reference inside the list: GitLab flattens it.
+.lists:
+  tested: [test]
+
+test:
+  script: [make test]
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+deploy:
+  script: [make deploy]
+  needs:
+    - job: lint
+      optional: true
+    - !reference [.lists, tested]
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH

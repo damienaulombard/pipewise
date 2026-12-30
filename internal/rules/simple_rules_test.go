@@ -61,6 +61,49 @@ downstream:
 	}
 }
 
+// The fix keeps the merge request only: it is withheld when a job needs the
+// reported one on another event, also when redundant-job reports it too.
+func TestNoRulesNeeded(t *testing.T) {
+	const onMergeRequest = "test:\n  rules:\n    - if: $CI_PIPELINE_SOURCE == \"merge_request_event\"\n"
+	const onDefaultBranch = "test:\n  rules:\n    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH\n"
+	const test, deploy = "test:\n  script: [x]\n", "deploy:\n  script: [x]\n"
+	const defaultBranch = "  rules:\n    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH\n"
+	withheld := noFix("test", "deploy")
+	tests := []struct {
+		name, yaml string
+		// suggest and note are for no-rules; the others for redundant-job,
+		// which does not report the job when both are empty.
+		suggest, note, redundantSuggest, redundantNote string
+	}{
+		{"needed", test + deploy + "  needs: [test]\n", "", withheld, "", withheld},
+		{"optional", test + deploy + "  needs: [{job: test, optional: true}]\n", onMergeRequest, "", onDefaultBranch, ""},
+		{"needed on the default branch only", test + deploy + "  needs: [test]\n" + defaultBranch, "", withheld, onDefaultBranch, ""},
+		{"manual, so not redundant", test + "  when: manual\n" + deploy + "  needs: [test]\n" + defaultBranch, "", withheld, "", ""},
+		{"needed on the merge request only", test + deploy + "  needs: [test]\n  only: [merge_requests]\n", onMergeRequest, "", onDefaultBranch, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			findings := analyze(tt.yaml)
+			got := only(findings, "no-rules")
+			if len(got) == 0 || got[0].Job != "test" {
+				t.Fatalf("no-rules: got %+v, want the first on test", got)
+			}
+			assertFix(t, got[0], tt.suggest, tt.note)
+			redundant := only(findings, "redundant-job")
+			if tt.redundantSuggest == "" && tt.redundantNote == "" {
+				if len(redundant) != 0 {
+					t.Errorf("redundant-job: got %+v, want nothing", redundant)
+				}
+				return
+			}
+			if len(redundant) == 0 || redundant[0].Job != "test" {
+				t.Fatalf("redundant-job: got %+v, want the first on test", redundant)
+			}
+			assertFix(t, redundant[0], tt.redundantSuggest, tt.redundantNote)
+		})
+	}
+}
+
 func TestMissingInterruptible(t *testing.T) {
 	mr := `
   rules:
