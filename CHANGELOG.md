@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.11.0](https://github.com/damienaulombard/pipewise/compare/v0.10.2...v0.11.0) (2026-12-30)
+
+
+### Public interface
+
+* New rule id `duplicate-pipeline`, severity `warning`, also added to the `rule` enum of `schema/lint.json`. It reports by default: pipewise cannot see the project setting "Skip branch pipelines for merge requests", which makes the finding moot when it is on. Pipelines that run `lint --fail-on warning` can start to fail; those on the default `--fail-on error` are not affected. If the setting is on, pass `--skip-branch-pipelines-for-mrs true`.
+* The messages and explanations of `redundant-job` and `e2e-everywhere` are reworded: they name the events a job runs on, no longer "the same commit".
+* `redundant-job`, `e2e-everywhere` and `no-rules` can report a finding with an empty `suggestion`, when the fix would break a job that needs the reported one.
+
+
+### Features
+
+* **rules:** report jobs run in both branch and merge request pipelines ([#157](https://github.com/damienaulombard/pipewise/issues/157)) ([c1cad8a](https://github.com/damienaulombard/pipewise/commit/c1cad8ae182a888a262a8dad2fb86fcbf9325846)), refs [#147](https://github.com/damienaulombard/pipewise/issues/147)
+
+
+### Bug Fixes
+
+* **rules:** report events, not runs of "the same commit" ([#151](https://github.com/damienaulombard/pipewise/issues/151)) ([42f66f3](https://github.com/damienaulombard/pipewise/commit/42f66f32ee57e915dcb7ed6b529ca64f3f6eead2)), refs [#148](https://github.com/damienaulombard/pipewise/issues/148)
+* **rules:** withhold a fix that breaks a job needing the reported one ([#155](https://github.com/damienaulombard/pipewise/issues/155)) ([c20cdf5](https://github.com/damienaulombard/pipewise/commit/c20cdf576c9a0b101b7e3c2549c4f5349f7319f6)), refs [#149](https://github.com/damienaulombard/pipewise/issues/149)
+
 ## [0.10.2](https://github.com/damienaulombard/pipewise/compare/v0.10.1...v0.10.2) (2026-12-28)
 
 
