@@ -43,7 +43,7 @@ func (r e2eEverywhere) Check(a *Analysis) []Finding {
 		if len(where) < 2 {
 			continue
 		}
-		out = append(out, unlessNeeded(neededBy(a.Result.Jobs, jr, eval.MergeRequest), Finding{
+		out = append(out, unlessNeeded(neededBy(a.Needed, jr, eval.MergeRequest), Finding{
 			Rule:     r.ID(),
 			Severity: Warning,
 			Job:      j.Name,
