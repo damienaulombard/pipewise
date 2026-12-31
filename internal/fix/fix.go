@@ -100,6 +100,8 @@ func Fix(path string, data []byte, outcome *rules.Outcome, opts Options) Result 
 		jobs[jr.Job.Name] = jr
 	}
 
+	needed := rules.NewNeededIndex(outcome.Jobs)
+
 	edits := map[int]edit{}
 	for _, finding := range outcome.Findings {
 		if !Fixable(finding.Rule) {
@@ -113,7 +115,7 @@ func Fix(path string, data []byte, outcome *rules.Outcome, opts Options) Result 
 		case ruleArtifacts:
 			es, err = one(f.expireIn(finding.Job, scalar(expireIn)))
 		default:
-			es, err = f.redundant(finding.Job, outcome.Jobs, jobs, opts)
+			es, err = f.redundant(finding.Job, needed, jobs, opts)
 		}
 		if err == nil {
 			edits, err = placeAll(edits, es)
@@ -550,7 +552,7 @@ type entry struct {
 // runs on: its own rules: is replaced, its own only: and except: are
 // removed, and the new rules: goes where the first of them was, or first in
 // the job when it has none (a rules: from extends is then overridden).
-func (f *fixer) redundant(name string, all []eval.JobResult, jobs map[string]eval.JobResult, opts Options) ([]edit, error) {
+func (f *fixer) redundant(name string, needed rules.NeededIndex, jobs map[string]eval.JobResult, opts Options) ([]edit, error) {
 	if missing := preconditions(opts); missing != "" {
 		return nil, errors.New(missing)
 	}
@@ -577,7 +579,7 @@ func (f *fixer) redundant(name string, all []eval.JobResult, jobs map[string]eva
 	if other == "" {
 		// The raw scan misses rules:needs and a !reference to a list under
 		// another key: whatever lint prints no fix for is skipped too.
-		if by := rules.RedundantNeededBy(all, jr); len(by) > 0 {
+		if by := rules.RedundantNeededBy(needed, jr); len(by) > 0 {
 			other = by[0]
 		}
 	}

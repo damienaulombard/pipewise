@@ -2,7 +2,6 @@ package rules
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/damienaulombard/pipewise/internal/config"
@@ -62,7 +61,7 @@ func (r redundantJob) Check(a *Analysis) []Finding {
 		if len(runs) < 2 {
 			continue
 		}
-		out = append(out, unlessNeeded(RedundantNeededBy(a.Result.Jobs, jr), Finding{
+		out = append(out, unlessNeeded(RedundantNeededBy(a.Needed, jr), Finding{
 			Rule:     r.ID(),
 			Severity: Error,
 			Job:      jr.Job.Name,
@@ -130,42 +129,74 @@ func RedundantCondition(jr eval.JobResult) (string, bool) {
 	return "", false
 }
 
+// NeededIndex maps a job name to the results of the jobs that require it, in
+// the order of the file, each listed once per name it requires. It is built
+// once per Analyze and once per Fix, by NewNeededIndex. It holds pointers
+// into the jobs it was built from, which must outlive it.
+type NeededIndex map[string][]*eval.JobResult
+
+// NewNeededIndex indexes jobs in one pass. A job requires the jobs it lists in
+// dependencies:, or in needs: (its own or a rule's, whichever rule matches)
+// without optional: true.
+func NewNeededIndex(jobs []eval.JobResult) NeededIndex {
+	idx := NeededIndex{}
+	for i := range jobs {
+		jr := &jobs[i]
+		seen := map[string]bool{}
+		add := func(name string) {
+			if !seen[name] {
+				seen[name] = true
+				idx[name] = append(idx[name], jr)
+			}
+		}
+		j := jr.Job
+		for _, name := range j.Dependencies {
+			add(name)
+		}
+		addNeeds := func(needs []config.Need) {
+			for _, n := range needs {
+				if !n.Optional {
+					add(n.Job)
+				}
+			}
+		}
+		addNeeds(j.NeededJobs)
+		for _, r := range j.Rules {
+			addNeeds(r.NeededJobs)
+		}
+	}
+	return idx
+}
+
 // RedundantNeededBy returns the jobs that make the redundant-job fix of jr
 // unsafe, as neededBy does, the kept event being the one of
 // RedundantCondition. It must surely run on one.
-func RedundantNeededBy(jobs []eval.JobResult, jr eval.JobResult) []string {
-	return neededBy(jobs, jr, surelyRuns(jr.Verdicts)[0])
+func RedundantNeededBy(idx NeededIndex, jr eval.JobResult) []string {
+	return neededBy(idx, jr, surelyRuns(jr.Verdicts)[0])
 }
 
 // neededBy returns the names of the other jobs that keeping jr on the event
-// keep alone would break, in the order of jobs: those that need it and may be
-// in the pipeline of an event jr would be removed from. GitLab refuses to
+// keep alone would break, in the order of the file: those that need it and may
+// be in the pipeline of an event jr would be removed from. GitLab refuses to
 // create such a pipeline.
-func neededBy(jobs []eval.JobResult, jr eval.JobResult, keep eval.Event) []string {
+func neededBy(idx NeededIndex, jr eval.JobResult, keep eval.Event) []string {
 	var out []string
-	for _, other := range jobs {
+	named := map[string]bool{}
+	for _, other := range idx[jr.Job.Name] {
 		name := other.Job.Name
-		// A key written twice in the file is listed twice.
-		if name == jr.Job.Name || slices.Contains(out, name) || !requires(other.Job, jr.Job.Name) {
+		// A key written twice in the file is named once.
+		if name == jr.Job.Name || named[name] {
 			continue
 		}
 		for _, ev := range eval.Events {
 			if ev != keep && jr.On(ev) != eval.Skipped && other.On(ev) != eval.Skipped {
+				named[name] = true
 				out = append(out, name)
 				break
 			}
 		}
 	}
 	return out
-}
-
-// requires tells whether j cannot be in a pipeline without the job named
-// name: it lists it in dependencies:, or in needs: (its own or a rule's,
-// whichever rule matches) without optional: true.
-func requires(j *config.Job, name string) bool {
-	need := config.Need{Job: name}
-	return slices.Contains(j.Dependencies, name) || slices.Contains(j.NeededJobs, need) ||
-		slices.ContainsFunc(j.Rules, func(r config.Rule) bool { return slices.Contains(r.NeededJobs, need) })
 }
 
 // unlessNeeded returns f as it is when by, the jobs its fix would break, is

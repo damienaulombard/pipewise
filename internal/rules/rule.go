@@ -57,6 +57,8 @@ type Finding struct {
 type Analysis struct {
 	Pipeline *config.Pipeline
 	Result   *eval.Result
+	// Needed is the index of the jobs that need each job, built once.
+	Needed NeededIndex
 }
 
 // Rule checks an analysis.
@@ -113,7 +115,7 @@ type Outcome struct {
 func Analyze(data []byte, opts eval.Options) *Outcome {
 	p := config.Parse(data)
 	res := eval.Evaluate(p, opts)
-	a := &Analysis{Pipeline: p, Result: res}
+	a := &Analysis{Pipeline: p, Result: res, Needed: NewNeededIndex(res.Jobs)}
 
 	var out []Finding
 	for _, pb := range append(append([]config.Problem{}, p.Problems...), res.Problems...) {

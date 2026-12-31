@@ -20,7 +20,7 @@ func (r noRules) Check(a *Analysis) []Finding {
 		if j.Trigger || j.HasRules || j.Only != nil || j.Except != nil {
 			continue
 		}
-		out = append(out, unlessNeeded(neededBy(a.Result.Jobs, jr, eval.MergeRequest), Finding{
+		out = append(out, unlessNeeded(neededBy(a.Needed, jr, eval.MergeRequest), Finding{
 			Rule:     r.ID(),
 			Severity: Warning,
 			Job:      j.Name,
