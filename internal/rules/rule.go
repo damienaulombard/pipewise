@@ -57,8 +57,25 @@ type Finding struct {
 type Analysis struct {
 	Pipeline *config.Pipeline
 	Result   *eval.Result
-	// Needed is the index of the jobs that need each job, built once.
-	Needed NeededIndex
+	// needed is the index of the jobs that need each job, built on first use.
+	needed NeededIndex
+	// builds counts how many times neededIndex built it. Only the tests
+	// read it, to check the index is lazy and built once.
+	builds int
+}
+
+func newAnalysis(p *config.Pipeline, res *eval.Result) *Analysis {
+	return &Analysis{Pipeline: p, Result: res}
+}
+
+// neededIndex returns the index of the jobs that need each job, built on the
+// first call: an analysis that reports no job never builds it.
+func (a *Analysis) neededIndex() NeededIndex {
+	if a.needed == nil {
+		a.builds++
+		a.needed = NewNeededIndex(a.Result.Jobs)
+	}
+	return a.needed
 }
 
 // Rule checks an analysis.
@@ -113,9 +130,16 @@ type Outcome struct {
 // own ids. Findings are sorted by file (the analysed file first), then line,
 // rule id and job.
 func Analyze(data []byte, opts eval.Options) *Outcome {
+	out, _ := analyzeWith(data, opts)
+	return out
+}
+
+// analyzeWith is Analyze, which also returns the Analysis the rules ran on, for
+// the tests to look at.
+func analyzeWith(data []byte, opts eval.Options) (*Outcome, *Analysis) {
 	p := config.Parse(data)
 	res := eval.Evaluate(p, opts)
-	a := &Analysis{Pipeline: p, Result: res, Needed: NewNeededIndex(res.Jobs)}
+	a := newAnalysis(p, res)
 
 	var out []Finding
 	for _, pb := range append(append([]config.Problem{}, p.Problems...), res.Problems...) {
@@ -125,7 +149,7 @@ func Analyze(data []byte, opts eval.Options) *Outcome {
 		out = append(out, r.Check(a)...)
 	}
 	sortFindings(out)
-	return &Outcome{Platform: GitLab, Findings: out, Jobs: res.Jobs}
+	return &Outcome{Platform: GitLab, Findings: out, Jobs: res.Jobs}, a
 }
 
 // sortFindings sorts findings by file, the analysed file first, then line,
