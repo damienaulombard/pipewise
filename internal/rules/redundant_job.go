@@ -61,7 +61,7 @@ func (r redundantJob) Check(a *Analysis) []Finding {
 		if len(runs) < 2 {
 			continue
 		}
-		out = append(out, unlessNeeded(RedundantNeededBy(a.Needed, jr), Finding{
+		out = append(out, unlessNeeded(RedundantNeededBy(a.neededIndex(), jr), Finding{
 			Rule:     r.ID(),
 			Severity: Error,
 			Job:      jr.Job.Name,
@@ -131,8 +131,9 @@ func RedundantCondition(jr eval.JobResult) (string, bool) {
 
 // NeededIndex maps a job name to the results of the jobs that require it, in
 // the order of the file, each listed once per name it requires. It is built
-// once per Analyze and once per Fix, by NewNeededIndex. It holds pointers
-// into the jobs it was built from, which must outlive it.
+// once per Analyze, on first use, and once per Fix, by NewNeededIndex. It holds
+// pointers into the jobs it was built from: they must not be modified while
+// the index is used.
 type NeededIndex map[string][]*eval.JobResult
 
 // NewNeededIndex indexes jobs in one pass. A job requires the jobs it lists in

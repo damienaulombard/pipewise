@@ -115,8 +115,9 @@ func TestNeededIndexInherited(t *testing.T) {
 }
 
 // A key written twice is named once, but only when that result is kept: the
-// first deploy shares no event with test beyond the kept one, the second does.
-// The parser merges the two keys into one, so the results are built by hand.
+// first deploy shares no event with test beyond the kept one, the second and
+// the third do. The parser keeps one job per written key; the results are
+// built by hand because the evaluator gives them all the same verdicts.
 func TestNeededByKeyWrittenTwice(t *testing.T) {
 	const yaml = `test:
   script: [a]
@@ -132,9 +133,35 @@ deploy:
 	first, second := deploy, deploy
 	first.Verdicts = [3]eval.Verdict{eval.Runs, eval.Skipped, eval.Skipped}
 	second.Verdicts = [3]eval.Verdict{eval.Skipped, eval.Runs, eval.Skipped}
-	jobs := []eval.JobResult{test, first, second}
+	third := deploy
+	third.Verdicts = [3]eval.Verdict{eval.Skipped, eval.Runs, eval.Skipped}
+	jobs := []eval.JobResult{test, first, second, third}
 	got := RedundantNeededBy(NewNeededIndex(jobs), test)
 	if want := []string{"deploy"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("needed by %v, want %v", got, want)
+	}
+}
+
+// The index is built on first read only, and once: an analysis that reports
+// no job never pays for it. The e2e job runs on one event only, so e2e-everywhere
+// must not read the index before it knows it has something to report.
+func TestAnalysisNeededIndexLazy(t *testing.T) {
+	const quiet = "build:\n  script: [a]\n  rules:\n    - if: $CI_PIPELINE_SOURCE == \"merge_request_event\"\n" +
+		"e2e:\n  script: [a]\n  rules:\n    - if: $CI_PIPELINE_SOURCE == \"merge_request_event\"\n"
+	out, a := analyzeWith([]byte(quiet), eval.Options{DefaultBranch: "main"})
+	for _, f := range out.Findings {
+		if f.Rule == "redundant-job" || f.Rule == "no-rules" || f.Rule == "e2e-everywhere" {
+			t.Fatalf("%s reports %q, the fixture must report none of them", f.Rule, f.Message)
+		}
+	}
+	if a.builds != 0 {
+		t.Errorf("index built %d times with no job reported, want 0", a.builds)
+	}
+	first, second := a.neededIndex(), a.neededIndex()
+	if a.builds != 1 {
+		t.Errorf("index built %d times after two reads, want 1", a.builds)
+	}
+	if !reflect.DeepEqual(first, second) {
+		t.Errorf("reads differ: %v, %v", first, second)
 	}
 }
